@@ -1,4 +1,5 @@
 import { exportAppeals } from './appeals.js';
+import { createIncidentReport, exportIncidents } from './incident-report.js';
 
 const byId = (id) => document.getElementById(id);
 const form = byId('upload-form');
@@ -8,9 +9,13 @@ const chooseFile = byId('choose-file');
 const run = byId('run');
 const status = byId('status');
 const results = byId('results');
+const overview = byId('overview');
+const groupDetail = byId('group-detail');
+const incidentRows = byId('incident-rows');
 const appealsList = byId('appeals');
 const rejectionRows = byId('rejected-rows');
 const download = byId('download');
+const downloadIncidents = byId('download-incidents');
 const more = byId('more');
 const number = new Intl.NumberFormat('ru-RU');
 const pageSize = 25;
@@ -18,8 +23,11 @@ const pageSize = 25;
 let file;
 let busy = false;
 let appeals = [];
+let appealsById = new Map();
 let assessments = new Map();
 let groups = new Map();
+let selectedGroup = null;
+let groupButton = null;
 
 function showStatus(message, isError = false) {
   status.classList.toggle('is-error', isError);
@@ -28,9 +36,17 @@ function showStatus(message, isError = false) {
 
 function clearResults() {
   results.hidden = true;
+  overview.hidden = false;
+  groupDetail.hidden = true;
+  selectedGroup = null;
+  groupButton = null;
   appeals = [];
+  appealsById.clear();
   assessments.clear();
   groups.clear();
+  incidentRows.replaceChildren();
+  byId('group-appeals').replaceChildren();
+  byId('group-reviews').replaceChildren();
   appealsList.replaceChildren();
   rejectionRows.replaceChildren();
 }
@@ -116,23 +132,30 @@ function renderAssessment(card, assessment, sourceText) {
   addFact('Следующий шаг', route.nextStep);
 }
 
+function createAppealCard(appeal, assessment) {
+  const card = byId('appeal-template').content.cloneNode(true);
+  card.querySelector('.appeal-id').textContent = appeal.id;
+  const date = card.querySelector('.appeal-date');
+  date.dateTime = appeal.date;
+  date.textContent = appeal.date.replace('T', ' ');
+  const building = appeal.building ? (/^\d+$/u.test(appeal.building) ? `Корпус ${appeal.building}` : appeal.building) : 'Корпус не указан';
+  const room = appeal.room ? (/^\d/u.test(appeal.room) ? `Ауд. ${appeal.room}` : appeal.room) : 'Аудитория не указана';
+  card.querySelector('.appeal-place').textContent = `${building} · ${room}`;
+  card.querySelector('.appeal-text').textContent = appeal.text;
+  if (assessment) {
+    renderAssessment(card, assessment, appeal.text);
+  } else {
+    card.querySelector('.appeal-analysis').remove();
+  }
+  return card;
+}
+
 function renderAppealsPage() {
-  const template = byId('appeal-template');
   const start = appealsList.children.length;
   const page = document.createDocumentFragment();
 
   for (const appeal of appeals.slice(start, start + pageSize)) {
-    const card = template.content.cloneNode(true);
-    card.querySelector('.appeal-id').textContent = appeal.id;
-    const date = card.querySelector('.appeal-date');
-    date.dateTime = appeal.date;
-    date.textContent = appeal.date.replace('T', ' ');
-    const building = appeal.building ? (/^\d+$/u.test(appeal.building) ? `Корпус ${appeal.building}` : appeal.building) : 'Корпус не указан';
-    const room = appeal.room ? (/^\d/u.test(appeal.room) ? `Ауд. ${appeal.room}` : appeal.room) : 'Аудитория не указана';
-    card.querySelector('.appeal-place').textContent = `${building} · ${room}`;
-    card.querySelector('.appeal-text').textContent = appeal.text;
-    renderAssessment(card, assessments.get(appeal.id), appeal.text);
-    page.append(card);
+    page.append(createAppealCard(appeal, assessments.get(appeal.id)));
   }
 
   appealsList.append(page);
@@ -142,11 +165,90 @@ function renderAppealsPage() {
 
 more.addEventListener('click', () => renderAppealsPage()?.querySelector('summary').focus());
 
+function showGroup(group, opener) {
+  selectedGroup = group;
+  groupButton = opener;
+  const fields = {
+    'group-hypothesis': group.hypothesis,
+    'group-category': group.categoryName,
+    'group-place': group.placeLabel,
+    'group-period': group.periodLabel,
+    'group-size': number.format(group.size),
+    'group-verification': group.verification,
+    'group-department': group.departmentLabel,
+    'group-next-step': group.route.nextStep,
+  };
+  for (const [id, value] of Object.entries(fields)) byId(id).textContent = value;
+
+  const reasons = document.createDocumentFragment();
+  for (const reason of group.reasons) {
+    const item = document.createElement('li');
+    item.textContent = reason;
+    reasons.append(item);
+  }
+  byId('group-reasons').replaceChildren(reasons);
+
+  const linked = group.appealIds.map((id) => createAppealCard(appealsById.get(id)));
+  byId('group-appeals').replaceChildren(...linked);
+
+  const disputed = group.reviews.map(({ id, reason }) => {
+    const card = createAppealCard(appealsById.get(id));
+    const note = document.createElement('span');
+    note.className = 'review-reason';
+    note.textContent = reason;
+    card.querySelector('summary').append(note);
+    return card;
+  });
+  byId('group-reviews').replaceChildren(...disputed);
+  byId('no-reviews').hidden = disputed.length > 0;
+
+  overview.hidden = true;
+  groupDetail.hidden = false;
+  byId('group-hypothesis').focus();
+}
+
+byId('back-to-overview').addEventListener('click', () => {
+  groupDetail.hidden = true;
+  overview.hidden = false;
+  selectedGroup = null;
+  groupButton?.focus();
+  groupButton = null;
+});
+
+function renderIncidentRows() {
+  const rows = document.createDocumentFragment();
+  for (const group of groups.values()) {
+    const row = rows.appendChild(document.createElement('tr'));
+    const title = row.insertCell();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'incident-link';
+    button.textContent = group.symptom.label;
+    button.addEventListener('click', () => showGroup(group, button));
+    const category = document.createElement('span');
+    category.className = 'incident-category';
+    category.textContent = group.categoryName;
+    title.append(button, category);
+    row.insertCell().textContent = group.placeLabel;
+    row.insertCell().textContent = group.periodLabel;
+    row.insertCell().textContent = number.format(group.size);
+    row.insertCell().textContent = group.departmentLabel;
+  }
+  incidentRows.replaceChildren(rows);
+  byId('incident-list').hidden = !groups.size;
+  byId('no-incidents').hidden = Boolean(groups.size);
+  downloadIncidents.disabled = !groups.size;
+}
+
 function renderResults(result) {
   appeals = result.appeals;
+  appealsById = new Map(appeals.map((appeal) => [appeal.id, appeal]));
   assessments = new Map(result.analysis.assessments.map((assessment) => [assessment.id, assessment]));
-  groups = new Map(result.analysis.groups.map((group) => [group.id, group]));
+  const report = createIncidentReport(result.analysis);
+  groups = new Map(report.groups.map((group) => [group.id, group]));
   byId('processed').textContent = number.format(result.summary.processed);
+  byId('group-count').textContent = number.format(groups.size);
+  byId('outside-groups').textContent = number.format(report.outsideGroups);
   byId('incomplete').textContent = number.format(result.summary.incompleteLocation);
   byId('rejected-count').textContent = number.format(result.rejected.length);
 
@@ -162,8 +264,10 @@ function renderResults(result) {
     ? 'Откройте обращение по исходному ID, чтобы сверить выводы анализа с текстом.'
     : 'В файле нет записей, которые можно принять. Проверьте содержимое CSV.';
   download.disabled = !appeals.length;
+  renderIncidentRows();
   renderAppealsPage();
   results.hidden = false;
+  byId('results-title').focus();
 }
 
 const progress = {
@@ -220,12 +324,18 @@ form.addEventListener('submit', (event) => {
   }
 });
 
-download.addEventListener('click', () => {
-  const blob = new Blob([exportAppeals(appeals)], { type: 'text/csv;charset=utf-8' });
+function downloadCsv(csv, filename) {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'appeals-prepared.csv';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+download.addEventListener('click', () => downloadCsv(exportAppeals(appeals), 'appeals-prepared.csv'));
+downloadIncidents.addEventListener('click', () => downloadCsv(exportIncidents([...groups.values()]), 'unipulse-incidents.csv'));
+byId('download-group').addEventListener('click', () => {
+  if (selectedGroup) downloadCsv(exportIncidents([selectedGroup]), `unipulse-${selectedGroup.id}.csv`);
 });

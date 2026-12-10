@@ -48,7 +48,8 @@ h3 { font-size: 1.1rem; letter-spacing: -.015em; }
 .primary:hover { background: #0e503d; }
 .button:disabled, .button[aria-disabled='true'] { opacity: .53; cursor: default; }
 .primary:disabled { background: var(--accent); }
-.button:focus-visible, .drop-zone input:focus-visible + label, summary:focus-visible { outline: 3px solid #227b62; outline-offset: 3px; }
+.button:focus-visible, .drop-zone input:focus-visible + label, summary:focus-visible,
+.incident-link:focus-visible, .incident-list:focus-visible { outline: 3px solid #227b62; outline-offset: 3px; }
 .form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 17px; }
 #status { max-width: 100%; color: var(--muted); overflow-wrap: anywhere; font-size: .9375rem; }
 #status.is-error { color: #93282a; }
@@ -69,12 +70,45 @@ h3 { font-size: 1.1rem; letter-spacing: -.015em; }
 .metric { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 3px; padding: 14px 19px; }
 .metric dt, .result-panel > p { color: var(--muted); }
 .metric dd { font-size: 1.75rem; line-height: 1.2; font-weight: 680; font-variant-numeric: tabular-nums; }
+.import-metrics { display: flex; flex-wrap: wrap; gap: 5px 20px; margin: 11px 1px 17px; color: var(--muted); font-size: .875rem; }
+.import-metrics div { display: flex; gap: 7px; }
+.import-metrics dd { color: #172f2a; font-weight: 650; }
 .result-panel { margin-top: 15px; }
 .result-panel > p { margin-top: 6px; }
 table { width: 100%; border-collapse: collapse; margin-top: 15px; text-align: left; }
 th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { background: #edf5f0; }
-th:first-child { width: 90px; }
+.rejections-table th:first-child { width: 90px; }
+.incident-list { margin-top: 13px; overflow-x: auto; }
+.incident-table { min-width: 760px; margin: 0; font-size: .9375rem; }
+.incident-table :is(th, td) { padding: 11px 12px; }
+.incident-table th:first-child { width: 29%; }
+.incident-table th:last-child { width: 22%; }
+.incident-table td:nth-child(3) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.incident-table :is(th, td):nth-child(4) { text-align: center; }
+.incident-table td:nth-child(4) { font-weight: 650; font-variant-numeric: tabular-nums; }
+.incident-table tbody tr:hover { background: #f7fbf8; }
+.incident-link { display: block; padding: 0; border: 0; background: none; color: #185f4b; cursor: pointer; font-weight: 680; text-align: left; }
+.incident-link:hover { text-decoration: underline; text-underline-offset: .17em; }
+.incident-category { display: block; margin-top: 2px; color: var(--muted); font-size: .875rem; }
+
+#results-title, #group-hypothesis { scroll-margin-top: 24px; }
+.group-intro { padding: clamp(18px, 3.25vw, 28px); }
+.group-intro h2 { font-size: clamp(1.4rem, 3vw, 2rem); line-height: 1.25; overflow-wrap: anywhere; }
+.group-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 20px; margin-top: 20px; }
+.group-facts dt { color: var(--muted); font-size: .875rem; }
+.group-facts dd { margin-top: 3px; font-weight: 650; overflow-wrap: anywhere; }
+.group-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 15px; }
+.group-route { background: #eaf3ed; border-color: #cfdfd5; }
+.group-route .department-name { color: #172f2a; font-size: 1.05rem; font-weight: 650; }
+.reason-list { margin: 10px 0 0; padding-inline-start: 1.15em; }
+.reason-list li + li { margin-top: 5px; }
+.group-followup { margin-top: 12px; }
+.group-followup dt { font-weight: 650; }
+.group-followup dd { margin-top: 3px; color: var(--muted); }
+.group-appeals:not(:empty) { margin-top: 12px; }
+.review-reason { display: block; margin: 4px 0 0 18px; color: var(--muted); }
+
 #appeals:not(:empty) { margin-top: 14px; }
 .appeal { border-bottom: 1px solid var(--border); }
 .appeal summary { cursor: pointer; padding: 11px 3px; overflow-wrap: anywhere; }
@@ -89,6 +123,8 @@ th:first-child { width: 90px; }
 @media (max-width: 740px) {
   main { padding-block: 34px 48px; }
   .import-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .group-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .group-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
 @media (max-width: 490px) {

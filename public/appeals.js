@@ -143,13 +143,17 @@ export function analyzeAppeals(appeals) {
 }
 
 function csvCell(value) {
-  const text = value ?? '';
+  const text = String(value ?? '');
   // Neutralize cells a spreadsheet could interpret as formulas.
   const safe = /^[\t\r\n]|^\s*[=+\-@＝＋－＠]/u.test(text) ? `'${text}` : text;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
+export function exportCsv(header, rows) {
+  const records = rows.map((row) => row.map(csvCell).join(','));
+  return `\uFEFF${[header.join(','), ...records].join('\r\n')}\r\n`;
+}
+
 export function exportAppeals(appeals) {
-  const records = appeals.map((appeal) => columns.map((column) => csvCell(appeal[column])).join(','));
-  return `\uFEFF${[columns.join(','), ...records].join('\r\n')}\r\n`;
+  return exportCsv(columns, appeals.map((appeal) => columns.map((column) => appeal[column])));
 }

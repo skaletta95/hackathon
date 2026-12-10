@@ -52,33 +52,92 @@
         </aside>
       </div>
 
-      <section id="results" aria-labelledby="results-title" hidden>
-        <div class="section-heading">
-          <h2 id="results-title">Результаты обработки</h2>
-          <button type="button" class="button secondary" id="download">Скачать CSV для сверки</button>
-        </div>
-        <dl class="metrics">
-          <div class="panel metric"><dt>Обработано</dt><dd id="processed">0</dd></div>
-          <div class="panel metric"><dt>Без корпуса или аудитории</dt><dd id="incomplete">0</dd></div>
-          <div class="panel metric"><dt>Отклонено</dt><dd id="rejected-count">0</dd></div>
-        </dl>
+      <div id="results" hidden>
+        <section id="overview" aria-labelledby="results-title">
+          <div class="section-heading">
+            <h2 id="results-title" tabindex="-1">Обзор инцидентов</h2>
+            <button type="button" class="button primary" id="download-incidents">Скачать группы в CSV</button>
+          </div>
+          <dl class="metrics">
+            <div class="panel metric"><dt>Обработано обращений</dt><dd id="processed">0</dd></div>
+            <div class="panel metric"><dt>Выявлено групп</dt><dd id="group-count">0</dd></div>
+            <div class="panel metric"><dt>Обращений вне групп</dt><dd id="outside-groups">0</dd></div>
+          </dl>
+          <dl class="import-metrics">
+            <div><dt>Без корпуса или аудитории</dt><dd id="incomplete">0</dd></div>
+            <div><dt>Отклонено</dt><dd id="rejected-count">0</dd></div>
+          </dl>
 
-        <section id="rejections" class="panel result-panel" aria-labelledby="rejections-title" hidden>
-          <h3 id="rejections-title">Отклонённые записи</h3>
-          <p>Исправьте записи в исходном CSV и загрузите файл снова. Указана строка, с которой начинается запись.</p>
-          <table>
-            <thead><tr><th scope="col">Строка</th><th scope="col">Причина</th></tr></thead>
-            <tbody id="rejected-rows"></tbody>
-          </table>
+          <section class="panel result-panel" aria-labelledby="incidents-title">
+            <h3 id="incidents-title">Возможные инциденты</h3>
+            <p id="no-incidents" hidden>По загруженным обращениям не выявлено групп.</p>
+            <div id="incident-list" class="incident-list" role="region" aria-labelledby="incidents-title" tabindex="0">
+              <table class="incident-table">
+                <thead>
+                  <tr><th scope="col">Симптом и тема</th><th scope="col">Место</th><th scope="col">Период</th><th scope="col">Обращения</th><th scope="col">Подразделение</th></tr>
+                </thead>
+                <tbody id="incident-rows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="rejections" class="panel result-panel" aria-labelledby="rejections-title" hidden>
+            <h3 id="rejections-title">Отклонённые записи</h3>
+            <p>Исправьте записи в исходном CSV и загрузите файл снова. Указана строка, с которой начинается запись.</p>
+            <table class="rejections-table">
+              <thead><tr><th scope="col">Строка</th><th scope="col">Причина</th></tr></thead>
+              <tbody id="rejected-rows"></tbody>
+            </table>
+          </section>
+
+          <section class="panel result-panel" aria-labelledby="appeals-title">
+            <div class="section-heading">
+              <h3 id="appeals-title">Принятые обращения</h3>
+              <button type="button" class="button secondary" id="download">Скачать CSV обращений</button>
+            </div>
+            <p id="appeals-description"></p>
+            <div id="appeals"></div>
+            <button type="button" class="button secondary" id="more" hidden>Показать ещё</button>
+          </section>
         </section>
 
-        <section class="panel result-panel" aria-labelledby="appeals-title">
-          <h3 id="appeals-title">Принятые обращения</h3>
-          <p id="appeals-description"></p>
-          <div id="appeals"></div>
-          <button type="button" class="button secondary" id="more" hidden>Показать ещё</button>
+        <section id="group-detail" aria-labelledby="group-hypothesis" hidden>
+          <div class="section-heading">
+            <button type="button" class="button secondary" id="back-to-overview">К обзору</button>
+            <button type="button" class="button primary" id="download-group">Скачать группу в CSV</button>
+          </div>
+          <div class="panel group-intro">
+            <h2 id="group-hypothesis" tabindex="-1"></h2>
+            <dl class="group-facts">
+              <div><dt>Тема</dt><dd id="group-category"></dd></div>
+              <div><dt>Место</dt><dd id="group-place"></dd></div>
+              <div><dt>Период</dt><dd id="group-period"></dd></div>
+              <div><dt>Связанных обращений</dt><dd id="group-size"></dd></div>
+            </dl>
+          </div>
+          <div class="group-grid">
+            <section class="panel result-panel" aria-labelledby="evidence-title">
+              <h3 id="evidence-title">Основания связи</h3>
+              <ul class="reason-list" id="group-reasons"></ul>
+              <dl class="group-followup"><dt>Что уточнить</dt><dd id="group-verification"></dd></dl>
+            </section>
+            <section class="panel result-panel group-route" aria-labelledby="route-title">
+              <h3 id="route-title">Предложенный маршрут</h3>
+              <p id="group-department" class="department-name"></p>
+              <dl class="group-followup"><dt>Следующий шаг</dt><dd id="group-next-step"></dd></dl>
+            </section>
+          </div>
+          <section class="panel result-panel" aria-labelledby="group-appeals-title">
+            <h3 id="group-appeals-title">Связанные обращения</h3>
+            <div class="group-appeals" id="group-appeals"></div>
+          </section>
+          <section class="panel result-panel" aria-labelledby="group-review-title">
+            <h3 id="group-review-title">Спорные связи</h3>
+            <p id="no-reviews" hidden>Спорных связей нет.</p>
+            <div class="group-appeals" id="group-reviews"></div>
+          </section>
         </section>
-      </section>
+      </div>
 
       <template id="appeal-template">
         <details class="appeal">

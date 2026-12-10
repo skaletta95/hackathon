@@ -5,7 +5,7 @@ const assets = new Map([
   ['/', ['./public/index.html', 'text/html']],
   ['/styles.css', ['./public/styles.css', 'text/css']],
   ['/departments.csv', ['./data/departments.csv', 'text/csv']],
-  ...['app.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js'].map((file) => [
+  ...['app.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js'].map((file) => [
     `/${file}`, [`./public/${file}`, 'text/javascript'],
   ]),
 ]);
