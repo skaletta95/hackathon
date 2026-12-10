@@ -8,7 +8,8 @@ const ordinals = [
 const ordinal = '(?:\\d+(?:-[а-я]+)?|перв[а-я]+|втор[а-я]+|трет[а-я]+|четверт[а-я]+|пят[а-я]+|шест[а-я]+|седьм[а-я]+|восьм[а-я]+|девят[а-я]+|десят[а-я]+)';
 const buildingMention = new RegExp(`(?<![а-я\\d])(?:(${ordinal})\\s+корпус[а-я]*|корпус[а-я]*\\s*(?:№\\s*)?(${ordinal})(?![а-я\\d]))`, 'gu');
 const dormMention = new RegExp(`(?<![а-я\\d])(?:(${ordinal})\\s+общежити[а-я]*|общежити[а-я]*\\s*(?:№\\s*)?(${ordinal})(?![а-я\\d]))`, 'gu');
-const roomMention = /(?<![а-я\d])(?:аудитори[а-я]*|ауд\.|кабинет[а-я]*|каб\.|в)\s*(?:№\s*)?(\d{2,4}[а-яa-z]?)(?![а-яa-z\d:]|[.]\d|\s+(?:корпус|общежити))|(?<![\d:])(\d{2,4})-(?:я|й|ю|ой)(?![а-я])/gu;
+const floorMention = new RegExp(`(?<![а-я\\d])(?:(${ordinal})\\s+этаж[а-я]*|этаж\\s*(?:№\\s*)?(\\d+)(?![а-я\\d]))`, 'gu');
+const roomMention = /(?<![а-я\d])(?:аудитори[а-я]*|ауд\.|кабинет[а-я]*|каб\.|в)\s*(?:№\s*)?(\d{2,4}[а-яa-z]?)(?![а-яa-z\d:]|[.]\d|(?:-[а-я]+)?\s+этаж|\s+(?:корпус|общежити))|(?<![\d:])(\d{2,4})-(?:я|й|ю|ой)(?![а-я]|\s+этаж)/gu;
 
 function numberKey(value) {
   if (/^\d+/u.test(value)) return value.match(/^\d+/u)[0].replace(/^0+(?=\d)/u, '');
@@ -28,7 +29,7 @@ function buildingKey(value) {
 }
 
 function roomKey(value) {
-  return normalize(value).trim().replace(/^(?:аудитори[яи]|ауд\.|кабинет|каб\.)\s*(?:№\s*)?/u, '')
+  return normalize(value).trim().replace(/^(?:аудитори[яи]|ауд\.|кабинет|каб\.)\s*(?:№\s*)?(?=\d)/u, '')
     .replace(/^лаборатори[яи]\s+/u, 'лаб. ')
     .replace(/^0+(?=\d)/u, '');
 }
@@ -43,24 +44,33 @@ export function placeOf(appeal, category) {
   if (category === 'schedule') {
     for (const [, number] of text.matchAll(/объявлени.{0,15}номером\s+(\d{2,4})(?!\d)/gu)) rooms.push(numberKey(number));
   }
-  if (category === 'student_records' && /(?:окно|кабинет).{0,18}выдач[аи]|готов[а-я]+ справк.{0,30}(?:отдава|выдава)/u.test(text)) {
-    rooms.push('кабинет выдачи');
-  }
   const reportedBuilding = appeal.building ? buildingKey(appeal.building) : null;
   const reportedRoom = appeal.room ? roomKey(appeal.room) : null;
+  if (category === 'student_records' && (!reportedRoom || /^(?:кабинет|окно) выдачи$/u.test(reportedRoom))
+    && /(?:окно|кабинет).{0,18}выдач[аи]|готов[а-я]+ справк.{0,30}(?:отдава|выдава)/u.test(text)) {
+    rooms.push('кабинет выдачи');
+  }
+  const roomForMatching = category === 'student_records' && reportedRoom === 'окно выдачи' ? 'кабинет выдачи' : reportedRoom;
   const buildingValues = new Set([reportedBuilding, ...buildings].filter(Boolean));
-  const roomValues = new Set([reportedRoom, ...rooms].filter(Boolean));
+  const roomValues = new Set([roomForMatching, ...rooms].filter(Boolean));
+  const floorValues = new Set([...`${text} ${reportedRoom ?? ''}`.matchAll(floorMention)]
+    .map((match) => numberKey(match[1] ?? match[2])));
+  const landmarks = new Set([...`${text} ${reportedRoom ?? ''}`.matchAll(/(?:^|\s)(?:у|возле|около|рядом с) (лестниц|лифт|вход)[а-я]*(?![а-я])/gu)]
+    .map((match) => match[1]));
   const building = reportedBuilding ?? (buildingValues.size === 1 ? buildings[0] : null);
-  const room = reportedRoom ?? (roomValues.size === 1 ? rooms[0] : null);
+  const room = roomForMatching ?? (roomValues.size === 1 ? rooms[0] : null);
+  const floor = floorValues.size === 1 ? [...floorValues][0] : null;
   return {
     building,
     room,
+    floor,
+    landmark: landmarks.size === 1 ? [...landmarks][0] : null,
     buildingLabel: /^\d+$/u.test(appeal.building ?? building ?? '') ? `Корпус ${building}` : appeal.building ?? building,
     roomLabel: appeal.room ?? room,
     buildingFromText: Boolean(!appeal.building && building),
     roomFromText: Boolean(!appeal.room && room),
     roomValues: [...roomValues],
-    conflict: buildingValues.size > 1 || (category !== 'schedule' && roomValues.size > 1),
+    conflict: buildingValues.size > 1 || (category !== 'schedule' && (roomValues.size > 1 || floorValues.size > 1)),
   };
 }
 

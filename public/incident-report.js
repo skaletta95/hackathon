@@ -29,11 +29,11 @@ export function createIncidentReport({ groups, assessments }) {
   return {
     outsideGroups,
     groups: groups.map((group) => {
-      const { building, room } = group.place;
+      const { building, room, floor } = group.place;
       const roomLabel = /^\d/u.test(room ?? '') ? `Ауд. ${room}` : room;
       return {
         ...group,
-        placeLabel: [building, roomLabel].filter(Boolean).join(' · ') || 'Нет общего места',
+        placeLabel: [building, roomLabel ?? (floor && `Этаж ${floor}`)].filter(Boolean).join(' · ') || 'Нет общего места',
         periodLabel: displayPeriod(group),
         departmentLabel: group.route.departmentName ?? 'Уточнить вручную',
         reviews: reviews.get(group.id),

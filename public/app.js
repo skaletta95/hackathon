@@ -195,7 +195,9 @@ function showGroup(group, opener) {
     const card = createAppealCard(appealsById.get(id));
     const note = document.createElement('span');
     note.className = 'review-reason';
-    note.textContent = reason;
+    note.textContent = assessments.get(id)?.route.manual
+      ? `${reason} Уточните подразделение для этого обращения вручную.`
+      : reason;
     card.querySelector('summary').append(note);
     return card;
   });

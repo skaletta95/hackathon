@@ -66,6 +66,7 @@ function match(left, right) {
 
   if (!service && left.place.building && right.place.building && !sameBuilding) return noMatch;
   if (!service && left.place.room && right.place.room && !sameRoom && !scheduleRooms) return noMatch;
+  if (!service && left.place.floor && right.place.floor && left.place.floor !== right.place.floor) return noMatch;
 
   if (!sameCategory) {
     const serviceReport = left.category === 'ucomplex' ? left : right;
@@ -96,6 +97,32 @@ function match(left, right) {
   return noMatch;
 }
 
+function includeWaterReportsWithKnownFloor(groups, reports) {
+  const grouped = new Set(groups.flat());
+  const anchors = groups.filter(([first, ...others]) => first.symptom.id === 'water_supply:supply'
+    && first.place.room && others.every((member) => member.place.room === first.place.room));
+  const additionsByGroup = new Map(anchors.map((group) => [group, []]));
+
+  for (const report of reports) {
+    const { place } = report;
+    if (grouped.has(report) || report.symptom?.id !== 'water_supply:supply' || report.time.exact === null
+      || place.room || place.conflict || !place.building || !place.floor || !place.landmark) continue;
+
+    // Use confirmed rooms as anchors, preserving ambiguity when a floor has several possible incidents.
+    const candidates = anchors.filter((members) => members.every((member) => member.place.building === place.building
+      && member.place.floor === place.floor && closeInTime(member.time, report.time)
+      && (!member.place.landmark || member.place.landmark === place.landmark)));
+    if (candidates.length === 1 && candidates[0].some((member) => member.place.landmark === place.landmark)) {
+      additionsByGroup.get(candidates[0]).push(report);
+    }
+  }
+
+  return groups.map((group) => {
+    const additions = additionsByGroup.get(group) ?? [];
+    return [...group, ...additions.filter((report) => additions.every((other) => closeInTime(report.time, other.time)))];
+  });
+}
+
 function groupReports(reportsByDay) {
   const groups = [];
   for (const reports of reportsByDay.values()) {
@@ -122,7 +149,8 @@ function groupReports(reportsByDay) {
       const merged = [...first, ...second];
       for (const report of merged) members.set(report, merged);
     }
-    groups.push(...[...new Set(members.values())].filter((group) => group.length > 1));
+    const confirmed = [...new Set(members.values())].filter((group) => group.length > 1);
+    groups.push(...includeWaterReportsWithKnownFloor(confirmed, reports));
   }
   return groups;
 }
@@ -137,13 +165,18 @@ function createGroup(members, index) {
   const [{ category, categoryName, symptom, route, time }] = members;
   const building = sharedPlace(members, 'building');
   const room = sharedPlace(members, 'room');
+  const floor = members.every(({ place }) => place.floor === members[0].place.floor) ? members[0].place.floor : null;
   const ids = members.map(({ id }) => id);
-  const place = { building, room };
+  const place = { building, room, floor };
   const period = { day: time.day, reportedDates: [...new Set(members.map(({ time }) => time.reportedAt))].sort() };
-  const where = [building, /^\d/u.test(room ?? '') ? `аудитория ${room}` : room].filter(Boolean).join(', ');
+  const roomDescription = /^\d/u.test(room ?? '') ? `аудитория ${room}` : room;
+  const where = [building, roomDescription ?? (floor && `этаж ${floor}`)].filter(Boolean).join(', ');
   const reasons = [`Совпадает характер симптома. ${symptom.label}.`, `Обращения относятся к одному дню, ${time.day}.`];
   if (members.every((member) => member.time.exact !== null)) reasons.push('Указанное время обращений укладывается в два часа.');
   if (where) reasons.push(`Совпадает место. ${where}.`);
+  if (!room && floor && symptom.id === 'water_supply:supply' && members.some(({ place }) => place.room)) {
+    reasons.push('Для сообщения без помещения совпали этаж и ориентир, указанный в одном из связанных обращений.');
+  }
   if (!room && category === 'schedule' && members.every(({ place }) => place.roomValues.length >= 2)) {
     reasons.push('Сообщения описывают расхождение между одними и теми же аудиториями.');
   }
