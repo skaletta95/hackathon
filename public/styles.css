@@ -81,6 +81,9 @@ th:first-child { width: 90px; }
 .appeal-id { margin-left: 4px; white-space: pre-wrap; }
 .appeal-date, .appeal-place { margin-left: 12px; color: var(--muted); font-size: .875rem; }
 .appeal-text { padding: 0 20px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.appeal-analysis { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr; gap: 8px 18px; margin: 0 20px 15px; padding: 14px 16px; border-radius: 10px; background: #edf5f0; font-size: .9375rem; }
+.appeal-analysis dt { font-weight: 650; }
+.appeal-analysis dd { white-space: pre-line; overflow-wrap: anywhere; }
 #more { margin-top: 15px; }
 
 @media (max-width: 740px) {
@@ -93,4 +96,6 @@ th:first-child { width: 90px; }
   .metrics { gap: 6px; }
   .metric { padding: 10px 8px; border-radius: 10px; font-size: .875rem; }
   .appeal-place { display: block; margin: 2px 0 0 18px; }
+  .appeal-analysis { grid-template-columns: minmax(0, 1fr); gap: 2px; margin-inline: 8px; }
+  .appeal-analysis dd + dt { margin-top: 6px; }
 }

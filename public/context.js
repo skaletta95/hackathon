@@ -1,0 +1,85 @@
+import { normalize } from './language.js';
+
+const ordinals = [
+  /^(?:перв|1(?:-|$))/u, /^(?:втор|2(?:-|$))/u, /^(?:трет|3(?:-|$))/u,
+  /^(?:четверт|4(?:-|$))/u, /^(?:пят|5(?:-|$))/u, /^(?:шест|6(?:-|$))/u,
+  /^(?:седьм|7(?:-|$))/u, /^(?:восьм|8(?:-|$))/u, /^(?:девят|9(?:-|$))/u, /^(?:десят|10(?:-|$))/u,
+];
+const ordinal = '(?:\\d+(?:-[а-я]+)?|перв[а-я]+|втор[а-я]+|трет[а-я]+|четверт[а-я]+|пят[а-я]+|шест[а-я]+|седьм[а-я]+|восьм[а-я]+|девят[а-я]+|десят[а-я]+)';
+const buildingMention = new RegExp(`(?<![а-я\\d])(?:(${ordinal})\\s+корпус[а-я]*|корпус[а-я]*\\s*(?:№\\s*)?(${ordinal})(?![а-я\\d]))`, 'gu');
+const dormMention = new RegExp(`(?<![а-я\\d])(?:(${ordinal})\\s+общежити[а-я]*|общежити[а-я]*\\s*(?:№\\s*)?(${ordinal})(?![а-я\\d]))`, 'gu');
+const roomMention = /(?<![а-я\d])(?:аудитори[а-я]*|ауд\.|кабинет[а-я]*|каб\.|в)\s*(?:№\s*)?(\d{2,4}[а-яa-z]?)(?![а-яa-z\d:]|[.]\d|\s+(?:корпус|общежити))|(?<![\d:])(\d{2,4})-(?:я|й|ю|ой)(?![а-я])/gu;
+
+function numberKey(value) {
+  if (/^\d+/u.test(value)) return value.match(/^\d+/u)[0].replace(/^0+(?=\d)/u, '');
+  const index = ordinals.findIndex((form) => form.test(value));
+  return index < 0 ? value : String(index + 1);
+}
+
+function buildingKey(value) {
+  const building = normalize(value).trim();
+  const numbered = /^(?:корпус\s*(?:№\s*)?)?(\d+(?:-[а-я]+)?)$/u.exec(building);
+  if (numbered) return numberKey(numbered[1]);
+  const dormitory = [...building.matchAll(dormMention)][0];
+  if (dormitory) return `общежитие ${numberKey(dormitory[1] ?? dormitory[2])}`;
+  const corpus = [...building.matchAll(buildingMention)][0];
+  if (corpus) return numberKey(corpus[1] ?? corpus[2]);
+  return building;
+}
+
+function roomKey(value) {
+  return normalize(value).trim().replace(/^(?:аудитори[яи]|ауд\.|кабинет|каб\.)\s*(?:№\s*)?/u, '')
+    .replace(/^лаборатори[яи]\s+/u, 'лаб. ')
+    .replace(/^0+(?=\d)/u, '');
+}
+
+export function placeOf(appeal, category) {
+  const text = normalize(appeal.text);
+  const buildings = [
+    ...[...text.matchAll(buildingMention)].map((match) => numberKey(match[1] ?? match[2])),
+    ...[...text.matchAll(dormMention)].map((match) => `общежитие ${numberKey(match[1] ?? match[2])}`),
+  ];
+  const rooms = [...text.matchAll(roomMention)].map((match) => roomKey(match[1] ?? match[2]));
+  if (category === 'schedule') {
+    for (const [, number] of text.matchAll(/объявлени.{0,15}номером\s+(\d{2,4})(?!\d)/gu)) rooms.push(numberKey(number));
+  }
+  if (category === 'student_records' && /(?:окно|кабинет).{0,18}выдач[аи]|готов[а-я]+ справк.{0,30}(?:отдава|выдава)/u.test(text)) {
+    rooms.push('кабинет выдачи');
+  }
+  const reportedBuilding = appeal.building ? buildingKey(appeal.building) : null;
+  const reportedRoom = appeal.room ? roomKey(appeal.room) : null;
+  const buildingValues = new Set([reportedBuilding, ...buildings].filter(Boolean));
+  const roomValues = new Set([reportedRoom, ...rooms].filter(Boolean));
+  const building = reportedBuilding ?? (buildingValues.size === 1 ? buildings[0] : null);
+  const room = reportedRoom ?? (roomValues.size === 1 ? rooms[0] : null);
+  return {
+    building,
+    room,
+    buildingLabel: /^\d+$/u.test(appeal.building ?? building ?? '') ? `Корпус ${building}` : appeal.building ?? building,
+    roomLabel: appeal.room ?? room,
+    buildingFromText: Boolean(!appeal.building && building),
+    roomFromText: Boolean(!appeal.room && room),
+    roomValues: [...roomValues],
+    conflict: buildingValues.size > 1 || (category !== 'schedule' && roomValues.size > 1),
+  };
+}
+
+const minute = 60 * 1000;
+const day = 24 * 60 * minute;
+
+export function timeOf(appeal) {
+  const text = normalize(appeal.text);
+  const reportedDay = appeal.date.slice(0, 10);
+  const yesterday = /^вчера(?:\s|,)/u.test(text);
+  const eventDay = yesterday ? new Date(Date.parse(reportedDay) - day).toISOString().slice(0, 10) : reportedDay;
+  const clock = /(?:^|\s)(?:около|примерно в|с|в) ([01]?\d|2[0-3]):([0-5]\d)(?!\d)/u.exec(text);
+  const reportedTime = appeal.date.includes('T') ? Date.parse(appeal.date) : null;
+  const exact = clock
+    ? Date.parse(`${eventDay}T${clock[1].padStart(2, '0')}:${clock[2]}:00+03:00`)
+    : yesterday ? null : reportedTime;
+  return { day: eventDay, exact, fromText: Boolean(clock || yesterday), reportedAt: appeal.date };
+}
+
+export function closeInTime(left, right) {
+  return left.day === right.day && (left.exact === null || right.exact === null || Math.abs(left.exact - right.exact) <= 120 * minute);
+}

@@ -1,4 +1,15 @@
 import { analyzeAppeals, decodeCsv, importAppeals, ImportError } from './appeals.js';
+import { findIncidents, readDepartments } from './incidents.js';
+
+async function loadDepartments() {
+  try {
+    const result = await fetch(new URL('./departments.csv', import.meta.url));
+    if (!result.ok) throw new Error('Department directory unavailable');
+    return readDepartments(await result.text());
+  } catch {
+    throw new ImportError('Не удалось загрузить справочник подразделений. Обновите страницу и повторите анализ.');
+  }
+}
 
 self.addEventListener('message', async ({ data: file }) => {
   try {
@@ -6,7 +17,9 @@ self.addEventListener('message', async ({ data: file }) => {
     self.postMessage({ type: 'validating' });
     const imported = importAppeals(source);
     self.postMessage({ type: 'analyzing' });
-    self.postMessage({ type: 'complete', ...imported, summary: analyzeAppeals(imported.appeals) });
+    const directory = imported.appeals.length ? await loadDepartments() : new Map();
+    const analysis = findIncidents(imported.appeals, directory);
+    self.postMessage({ type: 'complete', ...imported, analysis, summary: analyzeAppeals(imported.appeals) });
   } catch (error) {
     const message = error instanceof ImportError
       ? error.message

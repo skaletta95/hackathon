@@ -18,6 +18,8 @@ const pageSize = 25;
 let file;
 let busy = false;
 let appeals = [];
+let assessments = new Map();
+let groups = new Map();
 
 function showStatus(message, isError = false) {
   status.classList.toggle('is-error', isError);
@@ -27,6 +29,8 @@ function showStatus(message, isError = false) {
 function clearResults() {
   results.hidden = true;
   appeals = [];
+  assessments.clear();
+  groups.clear();
   appealsList.replaceChildren();
   rejectionRows.replaceChildren();
 }
@@ -67,6 +71,51 @@ dropZone.addEventListener('drop', (event) => {
   }
 });
 
+function renderAssessment(card, assessment, sourceText) {
+  const facts = card.querySelector('.appeal-analysis');
+  const group = groups.get(assessment.groupId);
+  const route = group?.route ?? assessment.route;
+  const addFact = (label, value) => {
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value;
+    facts.append(term, description);
+  };
+
+  addFact('Тема', assessment.categoryName);
+  if (assessment.excerpt !== sourceText) addFact('Суть обращения', assessment.excerpt);
+  addFact('Симптом', assessment.symptom?.label ?? 'Требует уточнения');
+  if (assessment.place.buildingFromText || assessment.place.roomFromText) {
+    const place = [assessment.place.buildingLabel, assessment.place.roomLabel].filter(Boolean).join(' · ');
+    addFact('Место по тексту', place);
+  }
+  if (assessment.place.conflict) addFact('Место', 'В сообщении есть расхождение. Уточните место события.');
+  if (assessment.time.fromText) addFact('Время по тексту', assessment.time.exact === null
+    ? assessment.time.day
+    : new Date(assessment.time.exact).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }));
+
+  if (group) {
+    addFact('Гипотеза', group.hypothesis);
+    addFact('Связанные обращения', `${number.format(group.size)} · ${group.appealIds.join(', ')}`);
+    addFact('Основания связи', group.reasons.join(' '));
+    const examples = group.evidence.filter(({ id }) => id !== assessment.id).slice(0, 2);
+    addFact('Примеры', examples.map(({ id, excerpt }) => `${id} — «${excerpt}»`).join('\n'));
+    addFact('Что уточнить', group.verification);
+  } else if (assessment.candidates.length) {
+    const explanations = assessment.candidates.map(({ groupId, reason }) => {
+      const candidate = groups.get(groupId);
+      return `${candidate.appealIds.join(', ')} · ${candidate.symptom.label}. ${reason}`;
+    });
+    addFact('Спорные связи', explanations.join('\n'));
+  } else {
+    addFact('Группировка', 'Вне группы');
+  }
+
+  addFact('Подразделение', route.departmentName ?? 'Уточнить вручную');
+  addFact('Следующий шаг', route.nextStep);
+}
+
 function renderAppealsPage() {
   const template = byId('appeal-template');
   const start = appealsList.children.length;
@@ -78,10 +127,11 @@ function renderAppealsPage() {
     const date = card.querySelector('.appeal-date');
     date.dateTime = appeal.date;
     date.textContent = appeal.date.replace('T', ' ');
-    const building = appeal.building ? `Корпус ${appeal.building}` : 'Корпус не указан';
-    const room = appeal.room ? `Ауд. ${appeal.room}` : 'Аудитория не указана';
+    const building = appeal.building ? (/^\d+$/u.test(appeal.building) ? `Корпус ${appeal.building}` : appeal.building) : 'Корпус не указан';
+    const room = appeal.room ? (/^\d/u.test(appeal.room) ? `Ауд. ${appeal.room}` : appeal.room) : 'Аудитория не указана';
     card.querySelector('.appeal-place').textContent = `${building} · ${room}`;
     card.querySelector('.appeal-text').textContent = appeal.text;
+    renderAssessment(card, assessments.get(appeal.id), appeal.text);
     page.append(card);
   }
 
@@ -94,6 +144,8 @@ more.addEventListener('click', () => renderAppealsPage()?.querySelector('summary
 
 function renderResults(result) {
   appeals = result.appeals;
+  assessments = new Map(result.analysis.assessments.map((assessment) => [assessment.id, assessment]));
+  groups = new Map(result.analysis.groups.map((group) => [group.id, group]));
   byId('processed').textContent = number.format(result.summary.processed);
   byId('incomplete').textContent = number.format(result.summary.incompleteLocation);
   byId('rejected-count').textContent = number.format(result.rejected.length);
@@ -107,7 +159,7 @@ function renderResults(result) {
   rejectionRows.replaceChildren(rows);
   byId('rejections').hidden = !result.rejected.length;
   byId('appeals-description').textContent = appeals.length
-    ? 'Откройте обращение по исходному ID, чтобы прочитать обезличенный текст.'
+    ? 'Откройте обращение по исходному ID, чтобы сверить выводы анализа с текстом.'
     : 'В файле нет записей, которые можно принять. Проверьте содержимое CSV.';
   download.disabled = !appeals.length;
   renderAppealsPage();

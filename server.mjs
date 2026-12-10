@@ -2,10 +2,11 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
 const assets = new Map([
-  ['/', ['index.html', 'text/html']],
-  ['/styles.css', ['styles.css', 'text/css']],
-  ...['app.js', 'import-worker.js', 'appeals.js', 'redact.js'].map((file) => [
-    `/${file}`, [file, 'text/javascript'],
+  ['/', ['./public/index.html', 'text/html']],
+  ['/styles.css', ['./public/styles.css', 'text/css']],
+  ['/departments.csv', ['./data/departments.csv', 'text/csv']],
+  ...['app.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js'].map((file) => [
+    `/${file}`, [`./public/${file}`, 'text/javascript'],
   ]),
 ]);
 
@@ -23,7 +24,7 @@ const server = createServer(async (request, response) => {
 
   const [file, type] = asset;
   try {
-    const body = await readFile(new URL(`./public/${file}`, import.meta.url));
+    const body = await readFile(new URL(file, import.meta.url));
     response.writeHead(200, {
       'Content-Type': `${type}; charset=utf-8`,
       'Content-Length': body.length,

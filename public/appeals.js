@@ -13,7 +13,7 @@ export function decodeCsv(bytes) {
 }
 
 // Positions refer to physical lines, including any line breaks inside a quoted field.
-function* readRecords(csv) {
+export function* readRecords(csv) {
   let fields = [];
   let value = '';
   let state = 'start';
