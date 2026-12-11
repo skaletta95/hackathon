@@ -151,3 +151,41 @@ test('публичный API обслуживает только настрое�
   assert.ok(!classification.includes(apiKey));
   assert.equal(upstreamCalls, 1);
 });
+
+test('пакет отправляет каждое обращение в Zukko и сопоставляет ответы по индексу', async (t) => {
+  const texts = ['Пропал Wi-Fi.', 'Не работает расписание.', 'Телефон +7 900 123-45-67.'];
+  let upstreamCalls = 0;
+  const handler = createZukkoHandler({
+    apiKey: 'fixture-key',
+    directory: new Map([['network', { categoryName: 'Интернет и Wi-Fi' }]]),
+    async fetcher(_url, { body }) {
+      upstreamCalls += 1;
+      const { messages, response_format } = JSON.parse(body);
+      assert.deepEqual(JSON.parse(messages[1].content), [
+        { index: 0, text: texts[0] },
+        { index: 1, text: texts[1] },
+        { index: 2, text: 'Телефон [скрыто].' },
+      ]);
+      assert.equal(response_format.json_schema.schema.properties.results.type, 'array');
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ results: [
+        { index: 2, category: 'unknown', symptomId: null, excerpt: 'Телефон [скрыто].', serviceNamed: false, otherServicesWork: false },
+        { index: 1, category: 'unsupported', symptomId: null, excerpt: texts[1], serviceNamed: false, otherServicesWork: false },
+        { index: 0, category: 'network', symptomId: 'network:access', excerpt: texts[0], serviceNamed: false, otherServicesWork: false },
+      ] }) } }] });
+    },
+  });
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/appeal-classification`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts }),
+  });
+  assert.equal(response.status, 200);
+  const { results } = await response.json();
+  assert.equal(upstreamCalls, 1);
+  assert.equal(results.length, texts.length);
+  assert.equal(results[0].classification.category, 'network');
+  assert.match(results[1].error, /корректный ответ/u);
+  assert.equal(results[2].classification.category, 'unknown');
+});

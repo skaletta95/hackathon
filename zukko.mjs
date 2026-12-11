@@ -4,6 +4,8 @@ import { symptoms } from './public/symptoms.js';
 const endpoint = 'https://api.zukko.pro/v1/chat/completions';
 const model = 'deepseek-v4.1-flash';
 const maxBodyBytes = 1024 * 1024;
+const maxBatchSize = 4;
+const invalidAnswer = 'Не удалось получить корректный ответ от Zukko.';
 const symptomCategories = new Map(symptoms.map(({ id, category }) => [id, category]));
 const providerErrors = new Map([
   [401, 'Zukko отклонил API-ключ. Проверьте его и перезапустите сервер.'],
@@ -20,7 +22,7 @@ function sendJson(response, status, data) {
   }).end(JSON.stringify(data));
 }
 
-async function readText(request) {
+async function readAppealTexts(request) {
   const chunks = [];
   let length = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
@@ -28,8 +30,13 @@ async function readText(request) {
     if (length > maxBodyBytes) return null;
     chunks.push(chunk);
   }
-  const { text } = JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {};
-  return typeof text === 'string' ? redactPersonalData(text).trim() : null;
+  const { text, texts } = JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {};
+  const batched = Array.isArray(texts);
+  const supplied = batched ? texts : [text];
+  if (!supplied.length || supplied.length > maxBatchSize
+    || supplied.some((value) => typeof value !== 'string')) return null;
+  const cleaned = supplied.map((value) => redactPersonalData(value).trim());
+  return cleaned.every(Boolean) ? { batched, texts: cleaned } : null;
 }
 
 export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = fetch }) {
@@ -53,25 +60,48 @@ export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = 
       return `${id} — ${categoryName}. ${options}`;
     }),
   ].join('\n');
-  const responseFormat = {
-    type: 'json_schema',
-    json_schema: {
-      name: 'appeal_classification',
-      strict: true,
-      schema: {
-        type: 'object',
-        properties: {
-          category: { type: 'string', enum: categories },
-          symptomId: { type: ['string', 'null'], enum: [...symptomCategories.keys(), null] },
-          excerpt: { type: 'string' },
-          serviceNamed: { type: 'boolean' },
-          otherServicesWork: { type: 'boolean' },
+  const classificationSchema = {
+    type: 'object',
+    properties: {
+      category: { type: 'string', enum: categories },
+      symptomId: { type: ['string', 'null'], enum: [...symptomCategories.keys(), null] },
+      excerpt: { type: 'string' },
+      serviceNamed: { type: 'boolean' },
+      otherServicesWork: { type: 'boolean' },
+    },
+    required: ['category', 'symptomId', 'excerpt', 'serviceNamed', 'otherServicesWork'],
+    additionalProperties: false,
+  };
+  const batchSchema = {
+    type: 'object',
+    properties: {
+      results: {
+        type: 'array',
+        items: {
+          ...classificationSchema,
+          properties: { index: { type: 'integer' }, ...classificationSchema.properties },
+          required: ['index', ...classificationSchema.required],
         },
-        required: ['category', 'symptomId', 'excerpt', 'serviceNamed', 'otherServicesWork'],
-        additionalProperties: false,
       },
     },
+    required: ['results'],
+    additionalProperties: false,
   };
+  const batchRules = rules.replace(
+    'Разбери одно обращение к университету.',
+    'Разбери каждое обращение из входного массива отдельно. Для каждого элемента верни ровно один результат с исходным index. Используй только текст этого элемента.',
+  );
+
+  function validateClassification(value, text) {
+    const { category, symptomId, excerpt, serviceNamed, otherServicesWork } = value ?? {};
+    if (!categorySet.has(category) || (symptomId !== null && symptomCategories.get(symptomId) !== category)
+      || typeof excerpt !== 'string' || typeof serviceNamed !== 'boolean' || typeof otherServicesWork !== 'boolean') return null;
+    const quote = excerpt.trim();
+    return {
+      category, symptomId, serviceNamed, otherServicesWork,
+      excerpt: quote.length <= 240 && text.includes(quote) ? quote : '',
+    };
+  }
 
   return async (request, response) => {
     const { host, origin } = request.headers;
@@ -112,11 +142,14 @@ export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = 
       sendJson(response, 415, { error: 'Ожидается JSON с текстом обращения.' });
       return;
     }
-    const text = await readText(request).catch(() => null);
-    if (!text) {
-      sendJson(response, 400, { error: 'Текст обращения пустой или не уместился в запрос.' });
+    const input = await readAppealTexts(request).catch(() => null);
+    if (!input) {
+      sendJson(response, 400, { error: 'Нужен непустой текст или пакет до четырёх обращений допустимого размера.' });
       return;
     }
+    const { batched, texts } = input;
+    const timeoutSeconds = batched ? 70 : 45;
+    const message = batched ? JSON.stringify(texts.map((text, index) => ({ index, text }))) : texts[0];
 
     try {
       const upstream = await fetcher(endpoint, {
@@ -127,13 +160,20 @@ export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = 
         },
         body: JSON.stringify({
           model,
-          messages: [{ role: 'system', content: rules }, { role: 'user', content: text }],
-          max_tokens: 300,
+          messages: [{ role: 'system', content: batched ? batchRules : rules }, { role: 'user', content: message }],
+          max_tokens: 300 * texts.length,
           thinking: { type: 'disabled' },
-          response_format: responseFormat,
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: batched ? 'appeal_classification_batch' : 'appeal_classification',
+              strict: true,
+              schema: batched ? batchSchema : classificationSchema,
+            },
+          },
         }),
         redirect: 'error',
-        signal: AbortSignal.timeout(45_000),
+        signal: AbortSignal.timeout(timeoutSeconds * 1000),
       });
       if (!upstream.ok) {
         await upstream.body?.cancel();
@@ -144,20 +184,30 @@ export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = 
       const payload = await upstream.json();
       const choice = payload.choices?.[0];
       if (choice?.finish_reason === 'length') throw new Error('Truncated response');
-      const { category, symptomId, excerpt, serviceNamed, otherServicesWork } = JSON.parse(choice?.message?.content);
-      if (!categorySet.has(category) || (symptomId !== null && symptomCategories.get(symptomId) !== category)
-        || typeof excerpt !== 'string' || typeof serviceNamed !== 'boolean' || typeof otherServicesWork !== 'boolean') {
-        throw new Error('Invalid classification');
+      const answer = JSON.parse(choice?.message?.content);
+      if (!batched) {
+        const classification = validateClassification(answer, texts[0]);
+        if (!classification) throw new Error('Invalid classification');
+        sendJson(response, 200, classification);
+        return;
       }
-      const quote = excerpt.trim();
+      if (!Array.isArray(answer?.results)) throw new Error('Invalid batch');
+      const indexed = new Map();
+      for (const result of answer.results) {
+        const index = result?.index;
+        if (!Number.isInteger(index) || index < 0 || index >= texts.length) continue;
+        indexed.set(index, indexed.has(index) ? null : validateClassification(result, texts[index]));
+      }
       sendJson(response, 200, {
-        category, symptomId, serviceNamed, otherServicesWork,
-        excerpt: quote.length <= 240 && text.includes(quote) ? quote : '',
+        results: texts.map((_, index) => {
+          const classification = indexed.get(index);
+          return classification ? { classification } : { error: invalidAnswer };
+        }),
       });
     } catch (error) {
       const message = error.name === 'TimeoutError'
-        ? 'Zukko не ответил за 45 секунд.'
-        : 'Не удалось получить корректный ответ от Zukko.';
+        ? `Zukko не ответил за ${timeoutSeconds} секунд.`
+        : invalidAnswer;
       sendJson(response, 502, { error: message });
     }
   };
