@@ -66,6 +66,7 @@ h3 { font-size: 1.1rem; letter-spacing: -.015em; }
 #results { margin-top: 33px; }
 .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
 .section-heading h2 { font-size: 1.55rem; }
+.overview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
 .metric { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 3px; padding: 14px 19px; }
 .metric dt, .result-panel > p { color: var(--muted); }

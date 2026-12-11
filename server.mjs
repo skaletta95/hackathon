@@ -1,10 +1,13 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
+const departments = ['./data/departments.csv', 'text/csv'];
 const assets = new Map([
   ['/', ['./public/index.html', 'text/html']],
   ['/styles.css', ['./public/styles.css', 'text/css']],
-  ['/departments.csv', ['./data/departments.csv', 'text/csv']],
+  ['/departments.csv', departments],
+  ['/data/departments.csv', departments],
+  ['/data/holdout/appeals.csv', ['./data/holdout/appeals.csv', 'text/csv']],
   ...['app.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js'].map((file) => [
     `/${file}`, [`./public/${file}`, 'text/javascript'],
   ]),

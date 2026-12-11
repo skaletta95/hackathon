@@ -7,6 +7,8 @@ const fileInput = byId('file');
 const dropZone = byId('drop-zone');
 const chooseFile = byId('choose-file');
 const run = byId('run');
+const demo = byId('demo');
+const demoExample = byId('demo-example');
 const status = byId('status');
 const results = byId('results');
 const overview = byId('overview');
@@ -32,6 +34,15 @@ let groupButton = null;
 function showStatus(message, isError = false) {
   status.classList.toggle('is-error', isError);
   status.textContent = message;
+}
+
+function setBusy(next) {
+  busy = next;
+  run.disabled = busy || !file;
+  demo.disabled = busy;
+  fileInput.disabled = busy;
+  if (busy) chooseFile.setAttribute('aria-disabled', 'true');
+  else chooseFile.removeAttribute('aria-disabled');
 }
 
 function clearResults() {
@@ -242,12 +253,15 @@ function renderIncidentRows() {
   downloadIncidents.disabled = !groups.size;
 }
 
-function renderResults(result) {
+function renderResults(result, isDemo) {
   appeals = result.appeals;
   appealsById = new Map(appeals.map((appeal) => [appeal.id, appeal]));
   assessments = new Map(result.analysis.assessments.map((assessment) => [assessment.id, assessment]));
   const report = createIncidentReport(result.analysis);
   groups = new Map(report.groups.map((group) => [group.id, group]));
+  const example = isDemo && report.groups.find(({ appealIds }) => appealIds.includes('H001'));
+  demoExample.hidden = !example;
+  demoExample.onclick = example ? () => showGroup(example, demoExample) : null;
   byId('processed').textContent = number.format(result.summary.processed);
   byId('group-count').textContent = number.format(groups.size);
   byId('outside-groups').textContent = number.format(report.outsideGroups);
@@ -277,24 +291,17 @@ const progress = {
   analyzing: 'Анализируем принятые записи…',
 };
 
-form.addEventListener('submit', (event) => {
-  event.preventDefault();
+function analyzeFile(isDemo = false) {
   if (!file || busy) return;
 
   clearResults();
-  busy = true;
-  run.disabled = true;
-  fileInput.disabled = true;
-  chooseFile.setAttribute('aria-disabled', 'true');
+  setBusy(true);
   showStatus('Читаем CSV…');
 
   let worker;
   function finish() {
     worker?.terminate();
-    busy = false;
-    run.disabled = false;
-    fileInput.disabled = false;
-    chooseFile.removeAttribute('aria-disabled');
+    setBusy(false);
   }
 
   function showFailure() {
@@ -314,7 +321,7 @@ form.addEventListener('submit', (event) => {
       if (data.type === 'failed') {
         showStatus(data.message, true);
       } else {
-        renderResults(data);
+        renderResults(data, isDemo);
         showStatus(appeals.length ? 'Обработка завершена.' : 'Нет принятых обращений.', !appeals.length);
       }
     });
@@ -324,6 +331,33 @@ form.addEventListener('submit', (event) => {
   } catch {
     showFailure();
   }
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  analyzeFile();
+});
+
+demo.addEventListener('click', async () => {
+  if (busy) return;
+  setBusy(true);
+  showStatus('Загружаем демонстрационные обращения…');
+
+  let demoFile;
+  try {
+    const response = await fetch(new URL('../data/holdout/appeals.csv', import.meta.url));
+    if (!response.ok) throw new Error('Demo CSV unavailable');
+    demoFile = new File([await response.blob()], 'Демонстрационные обращения.csv', { type: 'text/csv' });
+  } catch {
+    showStatus('Не удалось загрузить демо. Попробуйте ещё раз или загрузите свой CSV.', true);
+    return;
+  } finally {
+    setBusy(false);
+  }
+
+  fileInput.value = '';
+  selectFile(demoFile);
+  analyzeFile(true);
 });
 
 function downloadCsv(csv, filename) {

@@ -1,0 +1,47 @@
+name: Publish UniPulse
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v5
+      - name: Prepare static site
+        run: |
+          mkdir -p site/data/holdout
+          cp -R public site/public
+          cp data/departments.csv site/data/
+          cp data/holdout/appeals.csv site/data/holdout/
+          cat > site/index.html <<'HTML'
+          <!doctype html>
+          <html lang="ru">
+          <meta charset="utf-8">
+          <meta http-equiv="refresh" content="0; url=./public/">
+          <title>UniPulse</title>
+          <a href="./public/">Открыть UniPulse</a>
+          </html>
+          HTML
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

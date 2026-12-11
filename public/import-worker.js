@@ -3,7 +3,7 @@ import { findIncidents, readDepartments } from './incidents.js';
 
 async function loadDepartments() {
   try {
-    const result = await fetch(new URL('./departments.csv', import.meta.url));
+    const result = await fetch(new URL('../data/departments.csv', import.meta.url));
     if (!result.ok) throw new Error('Department directory unavailable');
     return readDepartments(await result.text());
   } catch {
