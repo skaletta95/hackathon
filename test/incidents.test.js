@@ -60,6 +60,13 @@ test('поздняя жалоба не присоединяется через �
   assert.ok(!groups[0].appealIds.includes('T0') || !groups[0].appealIds.includes('T2'));
 });
 
+test('время из UTC и местное время сравниваются по дню кампуса', () => {
+  const first = { ...report('UTC', wifiFailure), date: '2026-12-09T22:10:00Z' };
+  const second = report('Local', wifiFailure, { at: '01:30:00' });
+  const { groups } = findIncidents([first, second], directory);
+  assert.deepEqual(groups.map(({ appealIds }) => appealIds), [['Local', 'UTC']]);
+});
+
 test('неизвестный корпус оставляет несколько кандидатов, независимый сервис остаётся отдельным', () => {
   const reports = [
     report('A1', wifiFailure), report('A2', wifiFailure),

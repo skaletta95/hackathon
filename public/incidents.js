@@ -1,6 +1,7 @@
 import { readRecords } from './appeals.js';
 import { closeInTime, placeOf, timeOf } from './context.js';
 import { describeAppeal, similarity } from './language.js';
+import { symptoms } from './symptoms.js';
 
 const directoryHeader = 'category_id,category_name,department_id,department_name,responsibility';
 
@@ -43,12 +44,18 @@ function routeFor(directory, category, symptom) {
   };
 }
 
-function assessment(appeal, directory) {
+const symptomById = new Map(symptoms.map(({ id, label, check }) => [id, { id, label, check }]));
+
+export function assessAppeal(appeal, directory) {
   const { explicitTopics, ...description } = describeAppeal(appeal);
-  const { category, symptom } = description;
+  const model = appeal.zukko;
+  const category = model ? model.category ?? 'unknown' : description.category;
+  const symptom = model ? symptomById.get(model.symptomId) ?? null : description.symptom;
   return {
     id: appeal.id,
     ...description,
+    category, symptom,
+    ...(model && { zukkoStatus: model.status, alternatives: [], excerpt: model.evidence ?? description.excerpt }),
     explicitDepartments: explicitTopics.map((topic) => directory.get(topic)?.departmentId).filter(Boolean),
     categoryName: directory.get(category)?.categoryName ?? 'Тема требует уточнения',
     place: placeOf(appeal, category),
@@ -212,11 +219,11 @@ function createGroup(members, index) {
 export function findIncidents(appeals, directory) {
   const unique = new Map();
   for (const appeal of appeals) {
-    if (!unique.has(appeal.id)) unique.set(appeal.id, assessment(appeal, directory));
+    if (!unique.has(appeal.id)) unique.set(appeal.id, assessAppeal(appeal, directory));
   }
   const reportsByDay = new Map();
   for (const report of [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (report.category === 'unknown') continue;
+    if (report.category === 'unknown' || (report.zukkoStatus && report.zukkoStatus !== 'classified')) continue;
     if (!reportsByDay.has(report.time.day)) reportsByDay.set(report.time.day, []);
     reportsByDay.get(report.time.day).push(report);
   }

@@ -94,14 +94,16 @@ export function placeOf(appeal, category) {
 
 const minute = 60 * 1000;
 const day = 24 * 60 * minute;
+const campusOffset = 3 * 60 * minute;
 
 export function timeOf(appeal) {
   const text = normalize(appeal.text);
-  const reportedDay = appeal.date.slice(0, 10);
+  const reportedTime = appeal.date.includes('T') ? Date.parse(appeal.date) : null;
+  const reportedDay = Number.isFinite(reportedTime)
+    ? new Date(reportedTime + campusOffset).toISOString().slice(0, 10) : appeal.date.slice(0, 10);
   const yesterday = /^вчера(?:\s|,)/u.test(text);
   const eventDay = yesterday ? new Date(Date.parse(reportedDay) - day).toISOString().slice(0, 10) : reportedDay;
   const clock = /(?:^|\s)(?:около|примерно в|с|в) ([01]?\d|2[0-3]):([0-5]\d)(?!\d)/u.exec(text);
-  const reportedTime = appeal.date.includes('T') ? Date.parse(appeal.date) : null;
   const exact = clock
     ? Date.parse(`${eventDay}T${clock[1].padStart(2, '0')}:${clock[2]}:00+03:00`)
     : yesterday ? null : reportedTime;

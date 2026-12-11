@@ -1,7 +1,7 @@
 import { campusBuildingNames, campusLocationName } from './campus.js';
 import { placeOf } from './context.js';
 import { appealServices } from './language.js';
-import { canAttachAppeal, pendingClarification, readWorkflow } from './workflow.js';
+import { appealReference, canAttachAppeal, pendingClarification, readWorkflow } from './workflow.js';
 
 const byId = (id) => document.getElementById(id);
 const deskButtons = [...document.querySelectorAll('[data-desk]')];
@@ -11,6 +11,10 @@ const loginForm = byId('login-form');
 const labels = {
   pending: 'На рассмотрении', clarification: 'Нужно уточнение', assigned: 'Передано в службу',
   inProgress: 'В работе', resolved: 'Выполнено',
+};
+export const classificationStatusLabels = {
+  classified: 'Разобрано ЗУККО', pending: 'Ожидает разбора ЗУККО', review: 'ЗУККО предлагает уточнить',
+  unavailable: 'ЗУККО недоступен', local: 'Локальный разбор',
 };
 const dateLabel = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'Europe/Moscow' });
 let state = { appeals: [], tasks: [] };
@@ -85,6 +89,15 @@ function resultText(article, task) {
   if (task?.result) article.append(element('p', 'workflow-text workflow-result', task.result));
 }
 
+function renderClassification(container, { classification, incidentId }) {
+  if (!classification) return;
+  const { categoryName, symptom, status } = classification;
+  const category = element('p', 'workflow-classification');
+  category.append(element('strong', '', 'Категория'), ` · ${categoryName}`);
+  const detail = [symptom, classificationStatusLabels[status], incidentId && `Инцидент ${incidentId}`].filter(Boolean).join(' · ');
+  container.append(category, element('p', 'workflow-meta', detail));
+}
+
 function renderClarifications(container, appeal) {
   for (const { question, answer } of appeal.clarifications ?? []) {
     const exchange = element('div', 'workflow-exchange');
@@ -128,6 +141,7 @@ function renderStudent() {
       departments.get(task?.departmentId)];
     const awaiting = pendingClarification(appeal);
     const article = card(appeal.id, metadata.filter(Boolean).join(' · '), awaiting ? 'clarification' : task?.status ?? 'pending');
+    renderClassification(article, appeal);
     article.append(element('p', 'workflow-text', appeal.text));
     renderClarifications(article, appeal);
     if (awaiting) {
@@ -151,6 +165,12 @@ function taskCard(task, { showDepartment = false } = {}) {
   const grouped = task.sources.length > 1 || task.reasons?.length;
   const sources = grouped ? element('details', 'workflow-sources') : article;
   if (grouped) {
+    const categories = [...new Set(task.sources.map(({ classification }) => classification?.categoryName).filter(Boolean))];
+    if (categories.length) {
+      const category = element('p', 'workflow-classification');
+      category.append(element('strong', '', categories.length === 1 ? 'Категория' : 'Категории'), ` · ${categories.join(', ')}`);
+      article.append(category);
+    }
     sources.append(element('summary', '', `Исходные обращения (${task.sources.length})`));
     if (task.reasons?.length) sources.append(element('p', 'workflow-meta', task.reasons.join(' ')));
     article.append(sources);
@@ -159,6 +179,7 @@ function taskCard(task, { showDepartment = false } = {}) {
     const description = element('p', 'workflow-text');
     if (grouped) description.append(element('strong', '', source.id), ' · ');
     description.append(source.text);
+    renderClassification(sources, { classification: source.classification });
     sources.append(description);
     const service = appealServices.get(source.service);
     if (service) sources.append(element('p', 'workflow-meta', service));
@@ -195,34 +216,38 @@ function sendForm(task) {
   return form;
 }
 
-function addAppealPicker(form, task) {
-  if (task.appealIds.length === 1) return;
+function addAppealPicker(form, sources) {
+  if (sources.length === 1) return;
   const label = element('label', '', 'Обращение');
   const select = element('select', '');
   select.name = 'appealId';
   select.required = true;
   select.add(new Option('Выберите обращение', ''));
-  for (const id of task.appealIds) select.add(new Option(id, id));
+  for (const appeal of sources) select.add(new Option(appeal.id, appealReference(appeal)));
   label.append(select);
   form.append(label);
 }
 
 function dispatcherFollowups(task, activeTasks) {
   const actions = element('div', 'workflow-followups');
-  const clarification = element('details', '');
-  clarification.append(element('summary', '', 'Запросить уточнение'));
-  const questionForm = element('form', 'workspace-form');
-  addAppealPicker(questionForm, task);
-  questionForm.append(messageField('question', 'Вопрос студенту'));
-  formAction(questionForm, 'Отправить вопрос', 'ask', ({ appealId = task.appealIds[0], question }) => ({ id: appealId, question }),
-    ({ id }) => `Студенту отправлен вопрос по обращению ${id}.`);
-  clarification.append(questionForm);
+  const students = task.sources.filter(({ origin }) => origin !== 'csv');
+  if (students.length) {
+    const clarification = element('details', '');
+    clarification.append(element('summary', '', 'Запросить уточнение'));
+    const questionForm = element('form', 'workspace-form');
+    addAppealPicker(questionForm, students);
+    questionForm.append(messageField('question', 'Вопрос студенту'));
+    formAction(questionForm, 'Отправить вопрос', 'ask', ({ appealId = students[0].id, question }) => ({ id: appealId, question }),
+      ({ id }) => `Студенту отправлен вопрос по обращению ${id}.`);
+    clarification.append(questionForm);
+    actions.append(clarification);
+  }
 
   const attachment = element('details', '');
   attachment.append(element('summary', '', 'Привязать к существующей задаче'));
   if (activeTasks.length) {
     const form = element('form', 'workspace-form');
-    addAppealPicker(form, task);
+    addAppealPicker(form, task.sources);
     const label = element('label', '', 'Открытая задача');
     const select = element('select', '');
     select.name = 'taskId';
@@ -240,11 +265,21 @@ function dispatcherFollowups(task, activeTasks) {
   } else {
     attachment.append(element('p', 'field-note', 'Сейчас нет открытых задач для привязки.'));
   }
-  actions.append(clarification, attachment);
+  actions.append(attachment);
   return actions;
 }
 
 function renderDispatcher() {
+  const { enabled, pending: awaitingAnalysis, unavailable, completed } = state.importAnalysis;
+  const importStatus = byId('import-analysis-status');
+  importStatus.textContent = [
+    !enabled && 'Сервер работает с локальным разбором CSV.',
+    completed > 0 && `Строк архива с результатом ЗУККО: ${completed}.`,
+    awaitingAnalysis > 0 && `Ожидают разбора ЗУККО: ${awaitingAnalysis}.`,
+    unavailable > 0 && `ЗУККО недоступен для строк: ${unavailable}. Они доступны в очереди диспетчера.`,
+  ].filter(Boolean).join(' ');
+  importStatus.hidden = !importStatus.textContent;
+  byId('retry-import-analysis').hidden = !enabled || !unavailable;
   const pendingTasks = state.tasks.filter(({ status }) => status === 'pending');
   const pending = [...state.suggestions, ...pendingTasks];
   const sent = state.tasks.filter(({ status }) => status !== 'pending').reverse();
@@ -356,6 +391,7 @@ studentForm.addEventListener('submit', (event) => {
   }
   const send = studentForm.querySelector('button');
   send.disabled = true;
+  showFeedback('Разбираем обращение…');
   commit('submit', fields, ({ id, assigned }) => assigned
     ? `Обращение ${id} передано в службу.`
     : `Обращение ${id} принято.`, () => studentForm.reset())
@@ -377,12 +413,15 @@ export function addImportedIncident(source, appealIds) {
     });
 }
 
-async function sync() {
+async function sync({ background = false } = {}) {
+  const isEditing = () => document.activeElement?.matches('form textarea, form input, form select');
+  if (background && isEditing()) return;
   const version = ++workspaceVersion;
   try {
     const next = await request('workspace');
     if (version !== workspaceVersion) return;
     if (user && user.login !== next.user.login) { window.location.reload(); return; }
+    if (background && isEditing()) return;
     const nextSnapshot = JSON.stringify(next);
     if (snapshot === nextSnapshot) return;
     snapshot = nextSnapshot;
@@ -456,5 +495,11 @@ formAction(byId('legacy-form'), 'Перенести на сервер', 'migrate
 });
 
 sync();
-setInterval(() => { if (user && !document.hidden) sync(); }, 4000);
+byId('retry-import-analysis').addEventListener('click', (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  commit('retryImportAnalysis', {}, ({ queued }) => `Отправлено на повторный разбор: ${queued}.`)
+    .finally(() => { button.disabled = false; });
+});
+setInterval(() => { if (user && !document.hidden) sync({ background: true }); }, 4000);
 document.addEventListener('visibilitychange', () => { if (user && !document.hidden) sync(); });

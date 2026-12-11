@@ -3,7 +3,7 @@ import { createIncidentReport, exportIncidents } from './incident-report.js';
 import { allSites, campusLocationName, campusPoint, createCampusView, indexCampusAppeals, needsLocation } from './campus.js';
 import { placeOf } from './context.js';
 import { initCsvImport, runCsvJob } from './csv-import.js';
-import { addImportedIncident, canCreateDemoTask, subscribeToImportedAppeals, subscribeToStudentAppeals } from './workspaces.js';
+import { addImportedIncident, canCreateDemoTask, classificationStatusLabels, subscribeToImportedAppeals, subscribeToStudentAppeals } from './workspaces.js';
 
 const byId = (id) => document.getElementById(id);
 const demo = byId('demo');
@@ -104,7 +104,7 @@ function showStatus(message, isError = false) {
   status.textContent = message;
 }
 
-function renderAssessment(card, assessment, sourceText) {
+function renderAssessment(card, assessment, appeal) {
   const facts = card.querySelector('.appeal-analysis');
   const group = groups.get(assessment.groupId);
   const route = group?.route ?? assessment.route;
@@ -116,8 +116,11 @@ function renderAssessment(card, assessment, sourceText) {
     facts.append(term, description);
   };
 
-  addFact('Тема', assessment.categoryName);
-  if (assessment.excerpt !== sourceText) addFact('Суть обращения', assessment.excerpt);
+  addFact('Категория', appeal.classification?.categoryName ?? assessment.categoryName);
+  const classificationStatus = classificationStatusLabels[appeal.classification?.status ?? 'local'];
+  if (classificationStatus) addFact('Разбор', classificationStatus);
+  if (appeal.incidentId) addFact('Задача службы', appeal.incidentId);
+  if (assessment.excerpt !== appeal.text) addFact('Суть обращения', assessment.excerpt);
   addFact('Симптом', assessment.symptom?.label ?? 'Требует уточнения');
   if (assessment.place.buildingFromText || assessment.place.roomFromText) {
     const place = [assessment.place.buildingLabel, assessment.place.roomLabel].filter(Boolean).join(' · ');
@@ -163,9 +166,25 @@ function createAppealCard(appeal, assessment, campus = csvCampus, place = assess
   const sourceRoom = place?.roomLabel || appeal.room;
   const room = sourceRoom ? (/^\d/u.test(sourceRoom) ? `Ауд. ${sourceRoom}` : sourceRoom) : 'Аудитория не указана';
   card.querySelector('.appeal-place').textContent = `${building} · ${room}`;
+  const category = card.querySelector('.appeal-category');
+  category.textContent = appeal.classification?.categoryName ?? assessment?.categoryName ?? '';
+  category.hidden = !category.textContent;
   card.querySelector('.appeal-text').textContent = appeal.text;
   if (assessment) {
-    renderAssessment(card, assessment, appeal.text);
+    renderAssessment(card, assessment, appeal);
+  } else if (appeal.classification) {
+    const facts = card.querySelector('.appeal-analysis');
+    for (const [label, value] of [
+      ['Категория', appeal.classification.categoryName], ['Симптом', appeal.classification.symptom],
+      ['Разбор', classificationStatusLabels[appeal.classification.status]], ['Задача службы', appeal.incidentId],
+    ]) {
+      if (!value) continue;
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      term.textContent = label;
+      description.textContent = value;
+      facts.append(term, description);
+    }
   } else {
     card.querySelector('.appeal-analysis').remove();
   }

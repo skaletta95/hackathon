@@ -28,7 +28,7 @@
       <section id="sign-in" class="workspace" aria-labelledby="sign-in-title">
         <header class="workspace-heading"><h1 id="sign-in-title">Вход в UniPulse</h1></header>
         <div class="panel workspace-panel sign-in-panel">
-          <form id="login-form" class="workspace-form">
+          <form id="login-form" class="workspace-form" method="post">
             <label>Логин <input name="login" autocomplete="username" maxlength="48" required></label>
             <label>Пароль <input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
             <button type="submit" class="button primary">Войти</button>
@@ -135,6 +135,8 @@
         </aside>
       </div>
       <p class="workflow-status" id="import-status" role="status" aria-live="polite"></p>
+      <p class="workflow-status" id="import-analysis-status" role="status" aria-live="polite" hidden></p>
+      <button class="button secondary" id="retry-import-analysis" type="button" hidden>Повторить разбор ЗУККО</button>
       <section id="import-preview" aria-labelledby="import-preview-title" hidden>
         <div class="section-heading">
           <h2 id="import-preview-title" tabindex="-1">Предпросмотр импорта</h2>
@@ -329,6 +331,7 @@
             <strong class="appeal-id"></strong>
             <time class="appeal-date"></time>
             <span class="appeal-place"></span>
+            <span class="appeal-category" hidden></span>
           </summary>
           <p class="appeal-text"></p>
           <dl class="appeal-analysis" aria-label="Результат анализа"></dl>

@@ -1,7 +1,8 @@
 import { checkImportedRows } from './appeals.js';
 import { campusLocation } from './campus.js';
+import { closeInTime } from './context.js';
 import { createIncidentReport } from './incident-report.js';
-import { findIncidents } from './incidents.js';
+import { assessAppeal, findIncidents } from './incidents.js';
 import { redactPersonalData, redacted } from './redact.js';
 
 export const workflowKey = 'unipulse-workflow-v1';
@@ -42,17 +43,31 @@ export function pendingClarification(appeal) {
   return latest && !latest.answer ? latest : null;
 }
 
+export function appealReference(appeal) {
+  return appeal.origin === 'csv' ? `csv:${appeal.id}` : appeal.id;
+}
+
+function workflowAppeals(state) {
+  const imported = (state.importedAppeals ?? []).filter(({ zukko }) => zukko && zukko.status !== 'pending');
+  return [...state.appeals, ...imported];
+}
+
+function taskReferences(task) {
+  return [...task.appealIds, ...(task.importedAppealIds ?? []).map((id) => `csv:${id}`)];
+}
+
 function unassignedAppeals(state, ids) {
-  const appeals = ids.map((id) => state.appeals.find((appeal) => appeal.id === id));
+  const byId = new Map(workflowAppeals(state).map((appeal) => [appealReference(appeal), appeal]));
+  const appeals = ids.map((id) => byId.get(id));
   if (!ids.length || new Set(ids).size !== ids.length || appeals.some((appeal) => !appeal || pendingClarification(appeal))
-    || state.tasks.some((task) => task.appealIds.some((id) => ids.includes(id)))) return null;
+    || state.tasks.some((task) => taskReferences(task).some((id) => ids.includes(id)))) return null;
   return appeals;
 }
 
 export function requestClarification(state, appealId, question) {
   const appeal = unassignedAppeals(state, [appealId])?.[0];
   const text = redactPersonalData(question.trim());
-  if (!appeal || !text || text === redacted) return null;
+  if (!appeal || appeal.origin === 'csv' || !text || text === redacted) return null;
   appeal.clarifications ??= [];
   appeal.clarifications.push({ question: text });
   return appeal;
@@ -76,10 +91,17 @@ export function attachAppeal(state, appealId, taskId) {
   const task = state.tasks.find(({ id }) => id === taskId);
   const appeal = unassignedAppeals(state, [appealId])?.[0];
   if (!task || !canAttachAppeal(task) || !appeal) return null;
-  if (!task.appealIds.length) task.importedSourceCount ??= task.sources.length;
-  task.appealIds.push(appeal.id);
-  task.sources.push(appeal);
+  appendSources(task, [appeal]);
   return task;
+}
+
+function appendSources(task, sources) {
+  if (!task.appealIds.length && !task.importedAppealIds?.length) task.importedSourceCount ??= task.sources.length;
+  for (const appeal of sources) {
+    if (appeal.origin === 'csv') (task.importedAppealIds ??= []).push(appeal.id);
+    else task.appealIds.push(appeal.id);
+  }
+  task.sources.push(...sources);
 }
 
 function fromGroup(group, sources) {
@@ -94,6 +116,8 @@ function fromGroup(group, sources) {
 }
 
 function reviewReason(report) {
+  if (report.zukkoStatus === 'unavailable') return 'Разбор через Zukko недоступен. Проверьте тему и место обращения.';
+  if (report.zukkoStatus === 'review') return 'Zukko не определил тему или симптом однозначно. Проверьте исходное обращение.';
   if (report.networkReview) return report.networkReview;
   const departmentIds = [report.route.departmentId, ...report.explicitDepartments];
   if (new Set(departmentIds.filter(Boolean)).size > 1) {
@@ -106,19 +130,54 @@ function reviewReason(report) {
   return '';
 }
 
+function compatibleContext(report, source) {
+  const { building, room } = report.place;
+  const other = source.place;
+  return closeInTime(report.time, source.time)
+    && (!building || !other.building || building === other.building)
+    && (!room || !other.room || room === other.room);
+}
+
+function confirmedContext(report, source) {
+  const { building, room, conflict } = source.place;
+  return !conflict && source.zukkoStatus !== 'review' && source.zukkoStatus !== 'unavailable'
+    && Boolean(building && room && building === report.place.building && room === report.place.room)
+    && Number.isFinite(report.time.exact) && Number.isFinite(source.time.exact) && closeInTime(report.time, source.time);
+}
+
+function findOpenIncident(report, tasks, assessSource) {
+  const candidates = [];
+  for (const task of tasks) {
+    if (task.status !== 'pending' && !canAttachAppeal(task)) continue;
+    const sameSymptom = task.sources.map(assessSource).filter((source) => source.symptom?.id === report.symptom?.id);
+    if (sameSymptom.some((source) => compatibleContext(report, source))) candidates.push({ task, sameSymptom });
+  }
+  if (candidates.length > 1) return { reviewReason: 'При разборе найдено несколько похожих открытых задач. Уточните, к какой относится обращение.' };
+  if (!candidates.length) return {};
+  const [{ task, sameSymptom }] = candidates;
+  if (!canAttachAppeal(task) || task.departmentId !== report.route.departmentId || !sameSymptom.every((source) => confirmedContext(report, source))) {
+    return { reviewReason: `Возможна связь с задачей ${task.id}. Уточните совпадение места, времени и исполнителя.` };
+  }
+  return { existingTaskId: task.id, reasons: ['Совпадают симптом, корпус и аудитория. Время обращений укладывается в два часа.'] };
+}
+
 export function queueSuggestions(state, directory) {
-  const taskByAppeal = new Map(state.tasks.flatMap((task) => task.appealIds.map((id) => [id, task])));
-  if (state.appeals.every((appeal) => taskByAppeal.has(appeal.id) || pendingClarification(appeal))) return [];
-  const open = state.appeals.filter((appeal) => taskByAppeal.get(appeal.id)?.status !== 'resolved' && !pendingClarification(appeal));
-  const byId = new Map(open.map((appeal) => [appeal.id, appeal]));
-  const analysis = findIncidents(open, directory);
+  const taskByAppeal = new Map(state.tasks.flatMap((task) => taskReferences(task).map((id) => [id, task])));
+  const appeals = workflowAppeals(state);
+  if (appeals.every((appeal) => taskByAppeal.has(appealReference(appeal)) || pendingClarification(appeal))) return [];
+  const open = appeals.filter((appeal) => taskByAppeal.get(appealReference(appeal))?.status !== 'resolved' && !pendingClarification(appeal));
+  const byId = new Map(open.map((appeal) => [appealReference(appeal), appeal]));
+  const analysis = findIncidents([...byId].map(([id, appeal]) => id === appeal.id ? appeal : { ...appeal, id }), directory);
   const { groups } = createIncidentReport(analysis);
-  const reviews = new Map(analysis.assessments.map((report) => [report.id, byId.get(report.id).clarifications?.length
-    ? 'Студент ответил на запрос. Проверьте уточнение и выберите действие.' : reviewReason(report)]));
+  const reviews = new Map(analysis.assessments.map((report) => {
+    const appeal = byId.get(report.id);
+    return [report.id, appeal.clarifications?.length
+      ? 'Студент ответил на запрос. Проверьте уточнение и выберите действие.' : appeal.incidentReview ?? reviewReason(report)];
+  }));
   const grouped = new Set();
   const suggestions = [];
   for (const group of groups) {
-    const confirmedIds = group.appealIds.filter((id) => taskByAppeal.has(id) || !reviews.get(id));
+    const confirmedIds = group.appealIds.filter((id) => taskByAppeal.has(id) || (!byId.get(id).zukko && !reviews.get(id)));
     const appealIds = confirmedIds.filter((id) => !taskByAppeal.has(id));
     if (confirmedIds.length < 2 || !appealIds.length) continue;
     const existing = new Set(confirmedIds.map((id) => taskByAppeal.get(id)).filter(Boolean));
@@ -135,12 +194,13 @@ export function queueSuggestions(state, directory) {
   for (const report of analysis.assessments) {
     const { id, symptom, place, route } = report;
     if (grouped.has(id) || taskByAppeal.has(id)) continue;
+    const appeal = byId.get(id);
     suggestions.push({
-      title: symptom?.label ?? `Обращение ${id}`,
+      title: symptom?.label ?? (report.category === 'unknown' ? `Обращение ${id}` : report.categoryName),
       place: [place.buildingLabel, place.roomLabel].filter(Boolean).join(' · '),
       suggestedDepartment: route.departmentId,
       nextStep: route.manual ? '' : route.nextStep,
-      sources: [byId.get(id)],
+      sources: [appeal],
       appealIds: [id],
       reviewReason: reviews.get(id),
     });
@@ -154,7 +214,7 @@ function createTask(state, details, status) {
   return task;
 }
 
-export function prepareImportedTask(state, group, sources, assessments, departments) {
+export function prepareImportedTask(state, group, sources, assessments, departments, imported = false) {
   const details = fromGroup(group, sources);
   const serializedSources = JSON.stringify(sources);
   const existing = state.tasks.find((task) => {
@@ -162,8 +222,11 @@ export function prepareImportedTask(state, group, sources, assessments, departme
     return size === sources.length && JSON.stringify(task.sources.slice(0, size)) === serializedSources;
   });
   if (existing) return existing;
-  const review = assessments.map(reviewReason).find(Boolean);
-  const task = createTask(state, { ...details, appealIds: [], importedSourceCount: sources.length, reviewReason: review ?? '' }, 'pending');
+  const review = sources.find(({ incidentReview }) => incidentReview)?.incidentReview ?? assessments.map(reviewReason).find(Boolean);
+  const task = createTask(state, {
+    ...details, appealIds: [], importedSourceCount: sources.length, reviewReason: review ?? '',
+    ...(imported && { importedAppealIds: sources.map(({ id }) => id) }),
+  }, 'pending');
   autoAssign(state, task, departments);
   return task;
 }
@@ -182,17 +245,20 @@ export function assignTask(state, suggestion, departmentId, departments) {
   if (!sources) return null;
   const { existingTaskId, ...details } = suggestion;
   if (departmentId !== details.suggestedDepartment) details.nextStep = '';
-  return createTask(state, { ...details, sources, departmentId }, 'assigned');
+  const appealIds = sources.filter(({ origin }) => origin !== 'csv').map(({ id }) => id);
+  const importedAppealIds = sources.filter(({ origin }) => origin === 'csv').map(({ id }) => id);
+  return createTask(state, {
+    ...details, appealIds, sources, departmentId, ...(importedAppealIds.length && { importedAppealIds }),
+  }, 'assigned');
 }
 
 function autoAssign(state, suggestion, departments) {
-  const { reviewReason, suggestedDepartment, existingTaskId, appealIds, sources, reasons } = suggestion;
+  const { reviewReason, suggestedDepartment, existingTaskId, sources, reasons } = suggestion;
   if (reviewReason || !departments.has(suggestedDepartment)) return false;
   if (existingTaskId) {
     const activeTask = state.tasks.find(({ id }) => id === existingTaskId);
-    activeTask.appealIds.push(...appealIds);
-    activeTask.sources.push(...sources);
-    activeTask.reasons = reasons;
+    appendSources(activeTask, sources);
+    if (reasons?.length) activeTask.reasons = [...new Set([...(activeTask.reasons ?? []), ...reasons])];
     return true;
   }
   const task = assignTask(state, suggestion, suggestedDepartment, departments);
@@ -238,8 +304,19 @@ export function routePendingTasks(state, directory, departments) {
     }
     if (autoAssign(state, task, departments)) changed = true;
   }
+  const assessments = new Map();
+  const assessSource = (source) => {
+    if (!assessments.has(source)) assessments.set(source, assessAppeal(source, directory));
+    return assessments.get(source);
+  };
   for (const suggestion of queueSuggestions(state, directory)) {
-    if (autoAssign(state, suggestion, departments)) changed = true;
+    const [appeal] = suggestion.sources;
+    const match = appeal.zukko?.status === 'classified' && !suggestion.reviewReason
+      ? findOpenIncident(assessSource(appeal), state.tasks, assessSource) : {};
+    if (match.reviewReason) {
+      appeal.incidentReview = match.reviewReason;
+      changed = true;
+    } else if (autoAssign(state, { ...suggestion, ...match }, departments)) changed = true;
   }
   return changed;
 }
