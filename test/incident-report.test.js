@@ -29,6 +29,7 @@ test('рабочий файл проходит обработчик импорт
   };
   t.after(() => { delete globalThis.self; });
   t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.pathname.endsWith('/api/appeal-classification')) return Response.json({ enabled: false });
     assert.ok(url.pathname.endsWith('/departments.csv'));
     return new Response(directoryCsv);
   });

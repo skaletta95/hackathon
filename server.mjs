@@ -1,7 +1,13 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { readDepartments } from './public/incidents.js';
+import { createZukkoHandler } from './zukko.mjs';
 
 const departments = ['./data/departments.csv', 'text/csv'];
+const classifyAppeal = createZukkoHandler({
+  apiKey: process.env.ZUKKO_API_KEY?.trim(),
+  directory: readDepartments(await readFile(new URL(departments[0], import.meta.url), 'utf8')),
+});
 const assets = new Map([
   ['/', ['./public/index.html', 'text/html']],
   ['/styles.css', ['./public/styles.css', 'text/css']],
@@ -9,19 +15,24 @@ const assets = new Map([
   ['/departments.csv', departments],
   ['/data/departments.csv', departments],
   ['/data/holdout/appeals.csv', ['./data/holdout/appeals.csv', 'text/csv']],
-  ...['app.js', 'campus.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js',
+  ...['app.js', 'campus.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js', 'zukko-client.js',
     'motion.js', 'vendor/gsap.min.js', 'vendor/ScrollTrigger.min.js'].map((file) => [
     `/${file}`, [`./public/${file}`, 'text/javascript'],
   ]),
 ]);
 
 const server = createServer(async (request, response) => {
+  const path = request.url.split('?', 1)[0];
+  if (path === '/api/appeal-classification') {
+    await classifyAppeal(request, response);
+    return;
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' }).end();
     return;
   }
 
-  const asset = assets.get(request.url.split('?', 1)[0]);
+  const asset = assets.get(path);
   if (!asset) {
     response.writeHead(404).end();
     return;

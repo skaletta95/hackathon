@@ -1,5 +1,5 @@
 import { exportAppeals } from './appeals.js';
-import { createIncidentReport, exportIncidents } from './incident-report.js';
+import { createIncidentReport, exportClassifiedAppeals, exportIncidents } from './incident-report.js';
 import { allSites, campusLocationName, campusPoint, createCampusView, locateAppeal, needsLocation } from './campus.js';
 
 const byId = (id) => document.getElementById(id);
@@ -21,12 +21,18 @@ const incidentRows = byId('incident-rows');
 const appealsList = byId('appeals');
 const rejectionRows = byId('rejected-rows');
 const download = byId('download');
+const downloadClassified = byId('download-classified');
 const downloadIncidents = byId('download-incidents');
+const categoryFilter = byId('category-filter');
+const categorySelect = byId('category');
+const retryZukko = byId('retry-zukko');
 const more = byId('more');
 const number = new Intl.NumberFormat('ru-RU');
 const pageSize = 25;
 
 let file;
+let worker;
+let isDemoRun = false;
 let busy = false;
 let appeals = [];
 let visibleAppeals = [];
@@ -64,6 +70,7 @@ function setBusy(next) {
   demo.disabled = busy;
   uploadButton.disabled = busy;
   fileInput.disabled = busy;
+  retryZukko.disabled = busy;
   if (busy) chooseFile.setAttribute('aria-disabled', 'true');
   else chooseFile.removeAttribute('aria-disabled');
 }
@@ -85,6 +92,7 @@ function clearResults() {
   byId('group-reviews').replaceChildren();
   appealsList.replaceChildren();
   rejectionRows.replaceChildren();
+  categorySelect.replaceChildren();
   selectedSite = allSites;
   campusCounts = null;
   renderCampusView(campusCounts, selectedSite);
@@ -95,6 +103,8 @@ function clearResults() {
 }
 
 function selectFile(nextFile) {
+  worker?.terminate();
+  worker = null;
   file = nextFile;
   clearResults();
   byId('file-label').textContent = file?.name ?? 'Перетащите CSV сюда';
@@ -143,6 +153,7 @@ function renderAssessment(card, assessment, sourceText) {
   };
 
   addFact('Тема', assessment.categoryName);
+  if (assessment.classificationError) addFact('Ошибка разбора', assessment.classificationError);
   if (assessment.excerpt !== sourceText) addFact('Суть обращения', assessment.excerpt);
   addFact('Симптом', assessment.symptom?.label ?? 'Требует уточнения');
   if (assessment.place.buildingFromText || assessment.place.roomFromText) {
@@ -309,7 +320,24 @@ function renderResultScope() {
   const label = campusLocationName(selectedSite) ?? '';
   byId('incidents-scope').hidden = !filtered;
   byId('incidents-scope').textContent = label;
-  visibleAppeals = filtered ? appeals.filter(({ id }) => matchesSelectedSite(id)) : appeals;
+  const scopedAppeals = filtered ? appeals.filter(({ id }) => matchesSelectedSite(id)) : appeals;
+  const categories = new Map();
+  for (const { id } of scopedAppeals) {
+    const { category, categoryName } = assessments.get(id);
+    if (!categories.has(category)) categories.set(category, { name: categoryName, count: 0 });
+    categories.get(category).count += 1;
+  }
+  const selectedCategory = categorySelect.value;
+  const options = [...categories].sort(([, left], [, right]) => left.name.localeCompare(right.name, 'ru'));
+  categorySelect.replaceChildren(
+    new Option(`Все категории · ${number.format(scopedAppeals.length)}`, ''),
+    ...options.map(([category, { name, count }]) => new Option(`${name} · ${number.format(count)}`, category)),
+  );
+  if (categories.has(selectedCategory)) categorySelect.value = selectedCategory;
+  categoryFilter.hidden = !scopedAppeals.length;
+  visibleAppeals = categorySelect.value
+    ? scopedAppeals.filter(({ id }) => assessments.get(id).category === categorySelect.value)
+    : scopedAppeals;
   byId('appeals-description').textContent = visibleAppeals.length
     ? 'Откройте обращение по исходному ID, чтобы сверить выводы анализа с текстом.'
     : 'В этой выборке нет принятых обращений.';
@@ -317,6 +345,8 @@ function renderResultScope() {
   renderIncidentRows();
   renderAppealsPage();
 }
+
+categorySelect.addEventListener('change', renderResultScope);
 
 function selectSite(site) {
   selectedSite = selectedSite === site ? allSites : site;
@@ -366,6 +396,13 @@ function renderResults(result, isDemo) {
   rejectionRows.replaceChildren(rows);
   byId('rejections').hidden = !result.rejected.length;
   download.disabled = !appeals.length;
+  downloadClassified.hidden = !result.zukko;
+  retryZukko.hidden = !result.zukko?.failed;
+  byId('zukko-results').hidden = !appeals.length;
+  if (result.zukko) {
+    const { classified, failed } = result.zukko;
+    byId('zukko-results').textContent = `Zukko обработал ${number.format(classified)} из ${number.format(appeals.length)}. Ошибок: ${number.format(failed)}.`;
+  } else byId('zukko-results').textContent = 'Локальный разбор.';
   renderResultScope();
   results.hidden = false;
   campusResults.href = '#results-title';
@@ -386,14 +423,13 @@ function analyzeFile(isDemo = false) {
   setBusy(true);
   showStatus('Читаем CSV…');
 
-  let worker;
-  function finish() {
-    worker?.terminate();
-    setBusy(false);
-  }
+  worker?.terminate();
+  isDemoRun = isDemo;
 
   function showFailure() {
-    finish();
+    worker?.terminate();
+    worker = null;
+    setBusy(false);
     showStatus('Не удалось запустить обработку. Обновите страницу и попробуйте снова.', true);
   }
 
@@ -404,12 +440,18 @@ function analyzeFile(isDemo = false) {
         showStatus(progress[data.type]);
         return;
       }
+      if (data.type === 'classifying') {
+        const message = `Zukko: обработано ${number.format(data.completed)} из ${number.format(data.total)}.`;
+        showStatus(message);
+        if (!results.hidden) byId('zukko-results').textContent = message;
+        return;
+      }
 
-      finish();
+      setBusy(false);
       if (data.type === 'failed') {
         showStatus(data.message, true);
       } else {
-        renderResults(data, isDemo);
+        renderResults(data, isDemoRun);
         showStatus(appeals.length ? 'Обработка завершена.' : 'Нет принятых обращений.', !appeals.length);
       }
     });
@@ -420,6 +462,12 @@ function analyzeFile(isDemo = false) {
     showFailure();
   }
 }
+
+retryZukko.addEventListener('click', () => {
+  if (busy || !worker) return;
+  setBusy(true);
+  worker.postMessage('retry-zukko');
+});
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -459,6 +507,7 @@ function downloadCsv(csv, filename) {
 }
 
 download.addEventListener('click', () => downloadCsv(exportAppeals(appeals), 'appeals-prepared.csv'));
+downloadClassified.addEventListener('click', () => downloadCsv(exportClassifiedAppeals(appeals, assessments), 'unipulse-classified-appeals.csv'));
 downloadIncidents.addEventListener('click', () => downloadCsv(exportIncidents([...groups.values()]), 'unipulse-incidents.csv'));
 byId('download-group').addEventListener('click', () => {
   if (selectedGroup) downloadCsv(exportIncidents([selectedGroup]), `unipulse-${selectedGroup.id}.csv`);

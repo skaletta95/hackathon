@@ -1,5 +1,8 @@
 import { analyzeAppeals, decodeCsv, importAppeals, ImportError } from './appeals.js';
 import { findIncidents, readDepartments } from './incidents.js';
+import { classifyAppeals, zukkoEnabled } from './zukko-client.js';
+
+let cloudImport;
 
 async function loadDepartments() {
   try {
@@ -11,15 +14,34 @@ async function loadDepartments() {
   }
 }
 
-self.addEventListener('message', async ({ data: file }) => {
+async function analyze(imported, directory, classifications) {
+  let zukko;
+  if (classifications) {
+    await classifyAppeals(imported.appeals, classifications, (completed, total) => {
+      self.postMessage({ type: 'classifying', completed, total });
+    });
+    const classified = [...classifications.values()].filter(({ classification }) => classification).length;
+    zukko = { classified, failed: imported.appeals.length - classified };
+  }
+  const analysis = findIncidents(imported.appeals, directory, classifications);
+  self.postMessage({ type: 'complete', ...imported, analysis, summary: analyzeAppeals(imported.appeals), zukko });
+}
+
+self.addEventListener('message', async ({ data }) => {
   try {
-    const source = decodeCsv(await file.arrayBuffer());
+    if (data === 'retry-zukko' && cloudImport) {
+      await analyze(cloudImport.imported, cloudImport.directory, cloudImport.classifications);
+      return;
+    }
+    cloudImport = null;
+    const source = decodeCsv(await data.arrayBuffer());
     self.postMessage({ type: 'validating' });
     const imported = importAppeals(source);
     self.postMessage({ type: 'analyzing' });
     const directory = imported.appeals.length ? await loadDepartments() : new Map();
-    const analysis = findIncidents(imported.appeals, directory);
-    self.postMessage({ type: 'complete', ...imported, analysis, summary: analyzeAppeals(imported.appeals) });
+    const classifications = imported.appeals.length && await zukkoEnabled() ? new Map() : null;
+    if (classifications) cloudImport = { imported, directory, classifications };
+    await analyze(imported, directory, classifications);
   } catch (error) {
     const message = error instanceof ImportError
       ? error.message

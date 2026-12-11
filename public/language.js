@@ -47,6 +47,7 @@ function vector(counts) {
 }
 
 const model = symptoms.map((symptom, index) => ({ ...symptom, vector: vector(examples[index]) }));
+const symptomsById = new Map(symptoms.map(({ id, label, check }) => [id, { id, label, check }]));
 
 function bestTopic(scores, text, building) {
   const hints = normalize(`${text} ${building ?? ''}`);
@@ -66,9 +67,21 @@ function bestTopic(scores, text, building) {
   return { category: first[0], alternatives: [] };
 }
 
-export function describeAppeal(appeal) {
+export function describeAppeal(appeal, classification) {
   const text = normalize(appeal.text);
   const features = vector(frequencies(text));
+  const sentences = appeal.text.split(/(?<=[.!?])\s+|\r?\n/u).filter(Boolean);
+  if (classification) {
+    const { category, symptomId, excerpt, serviceNamed = false, otherServicesWork = false } = classification;
+    return {
+      category,
+      symptom: symptomsById.get(symptomId) ?? null,
+      excerpt: excerpt || (sentences[0] ?? appeal.text).slice(0, 240),
+      serviceNamed,
+      otherServicesWork,
+      features,
+    };
+  }
   const scores = model.map((symptom) => {
     const matched = symptom.cues.filter((cue) => cue.test(text));
     const lexical = similarity(features, symptom.vector);
@@ -82,7 +95,6 @@ export function describeAppeal(appeal) {
   const symptom = !informationRequest && best?.score >= 0.37 && (!alternative || best.score - alternative.score >= 0.10)
     ? best.symptom : null;
 
-  const sentences = appeal.text.split(/(?<=[.!?])\s+|\r?\n/u).filter(Boolean);
   const excerpt = sentences.find((sentence) => best?.matched.some((cue) => cue.test(normalize(sentence))))
     ?? sentences[0] ?? appeal.text;
 

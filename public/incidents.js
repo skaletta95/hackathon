@@ -36,20 +36,29 @@ function routeFor(directory, category, symptom) {
   };
 }
 
-function assessment(appeal, directory) {
-  const description = describeAppeal(appeal);
+function assessment(appeal, directory, result) {
+  const classification = result?.error ? { category: 'classification_error' } : result?.classification;
+  const description = describeAppeal(appeal, classification);
   const { category, symptom } = description;
+  const categoryName = directory.get(category)?.categoryName ?? ({
+    other: 'Другое',
+    classification_error: 'Ошибка обработки Zukko',
+  }[category] ?? 'Тема требует уточнения');
+  const route = routeFor(directory, category, symptom);
+  if (result?.error) route.nextStep = 'Повторите разбор обращения через Zukko.';
   return {
     id: appeal.id,
     ...description,
-    categoryName: directory.get(category)?.categoryName ?? 'Тема требует уточнения',
+    categoryName,
+    ...(result?.error && { classificationError: result.error }),
     place: placeOf(appeal, category),
     time: timeOf(appeal),
-    route: routeFor(directory, category, symptom),
+    route,
   };
 }
 
 const sharedServices = new Set(['ucomplex:unavailable', 'ucomplex:grades', 'ucomplex:upload', 'ucomplex:app', 'library:fulltext', 'library:catalog', 'student_support:requirements']);
+const categoriesOutsideGroups = new Set(['unknown', 'other', 'classification_error']);
 const noMatch = { score: 0, review: null };
 
 function match(left, right) {
@@ -201,14 +210,14 @@ function createGroup(members, index) {
   };
 }
 
-export function findIncidents(appeals, directory) {
+export function findIncidents(appeals, directory, classifications) {
   const unique = new Map();
   for (const appeal of appeals) {
-    if (!unique.has(appeal.id)) unique.set(appeal.id, assessment(appeal, directory));
+    if (!unique.has(appeal.id)) unique.set(appeal.id, assessment(appeal, directory, classifications?.get(appeal.id)));
   }
   const reportsByDay = new Map();
   for (const report of [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (report.category === 'unknown') continue;
+    if (categoriesOutsideGroups.has(report.category)) continue;
     if (!reportsByDay.has(report.time.day)) reportsByDay.set(report.time.day, []);
     reportsByDay.get(report.time.day).push(report);
   }
@@ -227,7 +236,7 @@ export function findIncidents(appeals, directory) {
     const groupId = groupByAppeal.get(report.id) ?? null;
     const candidates = [];
     let manualRoute = false;
-    if (!groupId && report.category !== 'unknown') {
+    if (!groupId && !categoriesOutsideGroups.has(report.category)) {
       for (const { group, members } of groupsByDay.get(report.time.day) ?? []) {
         const comparisons = members.map((member) => match(unique.get(report.id), member));
         if (comparisons.every(({ score, review }) => score || review)) {

@@ -132,8 +132,17 @@
           <section class="panel result-panel" aria-labelledby="appeals-title" data-motion="lift">
             <div class="section-heading">
               <h3 id="appeals-title">Принятые обращения</h3>
-              <button type="button" class="button secondary" id="download">Скачать все обращения в CSV</button>
+              <div class="overview-actions">
+                <button type="button" class="button secondary" id="download">Скачать все обращения в CSV</button>
+                <button type="button" class="button secondary" id="download-classified" hidden>Скачать результаты классификации</button>
+              </div>
             </div>
+            <p id="zukko-results" role="status" hidden></p>
+            <button type="button" class="button secondary" id="retry-zukko" hidden>Повторить обращения с ошибками</button>
+            <label id="category-filter" class="category-filter" hidden>
+              Категория
+              <select id="category" aria-controls="appeals"></select>
+            </label>
             <p id="appeals-description"></p>
             <div id="appeals"></div>
             <button type="button" class="button secondary" id="more" hidden>Показать ещё</button>

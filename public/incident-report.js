@@ -1,4 +1,4 @@
-import { exportCsv } from './appeals.js';
+import { columns, exportCsv } from './appeals.js';
 
 const moscowDay = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric',
@@ -48,4 +48,16 @@ export function exportIncidents(groups) {
       group.hypothesis, group.size, JSON.stringify(group.appealIds), group.reasons.join(' '),
       group.departmentLabel, group.route.nextStep,
     ]));
+}
+
+export function exportClassifiedAppeals(appeals, assessments) {
+  return exportCsv([...columns, 'category_id', 'category', 'symptom_id', 'symptom', 'status', 'group_id', 'evidence'],
+    appeals.map((appeal) => {
+      const { category, categoryName, symptom, groupId, candidates, excerpt } = assessments.get(appeal.id);
+      let status = 'ungrouped';
+      if (groupId) status = 'grouped';
+      else if (category === 'classification_error') status = 'error';
+      else if (category === 'unknown' || candidates.length) status = 'review';
+      return [...columns.map((column) => appeal[column]), category, categoryName, symptom?.id, symptom?.label, status, groupId, excerpt];
+    }));
 }
