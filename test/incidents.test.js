@@ -32,7 +32,7 @@ test('перефразированные жалобы образуют гипо�
   assert.ok(group.verification);
   assert.deepEqual(group.evidence.map(({ id }) => id), group.appealIds);
   const detail = assessments.find(({ id }) => id === '0002');
-  assert.equal(detail.place.building, '2');
+  assert.equal(detail.place.building, '4');
   assert.equal(detail.place.room, '410');
   assert.equal(detail.place.buildingFromText, true);
   assert.equal(detail.place.roomFromText, true);
@@ -115,5 +115,6 @@ test('рабочий набор проходит импорт, анализ, с�
   const groupedIds = groups.flatMap(({ appealIds }) => appealIds);
   assert.equal(groupedIds.length, new Set(groupedIds).size);
   assert.ok(groupedIds.every((id) => sourceIds.has(id)));
-  assert.ok(groups.every(({ size, appealIds, route }) => size === appealIds.length && route.departmentId));
+  assert.ok(groups.every(({ category, size, appealIds, route }) => size === appealIds.length
+    && route.departmentId === (directory.get(category).departmentId || null)));
 });

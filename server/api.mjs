@@ -1,0 +1,198 @@
+import { randomBytes } from 'node:crypto';
+import { ImportError, previewAppeals } from '../public/appeals.js';
+import { createIncidentReport } from '../public/incident-report.js';
+import { findIncidents } from '../public/incidents.js';
+import {
+  addAppeal, assignTask, attachAppeal, prepareImportedTask, queueSuggestions, replyToClarification,
+  requestClarification, routePendingTasks, saveImportedRows, updateTask,
+} from '../public/workflow.js';
+import { publicUser, validLogin, verifyPassword } from './accounts.mjs';
+import { migrateLegacy } from './legacy.mjs';
+
+const sessionAge = 8 * 60 * 60 * 1000;
+const attemptWindow = 15 * 60 * 1000;
+const limit = 5 * 1024 * 1024;
+
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function send(response, status, data, headers = {}) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff', ...headers });
+  response.end(JSON.stringify(data));
+}
+
+async function jsonBody(request) {
+  if (!/^application\/json(?:;|$)/iu.test(request.headers['content-type'] ?? '')) {
+    throw new ApiError(415, 'Ожидается запрос в формате JSON.');
+  }
+  if (Number(request.headers['content-length']) > limit) throw new ApiError(413, 'Данные превышают 5 МБ.');
+  let bytes = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    bytes += chunk.length;
+    if (bytes <= limit) chunks.push(chunk);
+  }
+  if (bytes > limit) throw new ApiError(413, 'Данные превышают 5 МБ.');
+  try {
+    const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+    if (!body || Array.isArray(body) || typeof body !== 'object') throw new Error();
+    return body;
+  } catch {
+    throw new ApiError(400, 'Не удалось прочитать данные запроса.');
+  }
+}
+
+function field(body, name, maximum, optional = false) {
+  const value = body[name] ?? (optional ? '' : undefined);
+  if (typeof value !== 'string' || value.length > maximum || (!optional && !value.trim())) {
+    throw new ApiError(400, 'Проверьте значения полей.');
+  }
+  return value;
+}
+
+function sameIds(left, right) {
+  return Array.isArray(right) && left.length === right.length && left.every((id) => right.includes(id));
+}
+
+function workspace(state, user, queues, directory, storage, demo) {
+  const base = { user: publicUser(user), queues: [...queues], demo };
+  if (user.role === 'dispatcher') return {
+    ...base, appeals: state.appeals, tasks: state.tasks, importedAppeals: state.importedAppeals,
+    suggestions: queueSuggestions(state, directory), students: storage.students(),
+  };
+  if (user.role === 'service') return { ...base, appeals: [], tasks: state.tasks
+    .filter(({ departmentId }) => departmentId === user.departmentId)
+    .map((task) => ({ ...task, sources: task.sources.map(({ ownerId, ...source }) => source) })) };
+  const appeals = state.appeals.filter(({ ownerId }) => ownerId === user.login);
+  const ids = new Set(appeals.map(({ id }) => id));
+  const tasks = state.tasks.flatMap(({ id, status, departmentId, result, appealIds }) => {
+    const owned = appealIds.filter((appealId) => ids.has(appealId));
+    return owned.length ? [{ id, status, departmentId, result, appealIds: owned }] : [];
+  });
+  return { ...base, appeals, tasks };
+}
+
+function applyAction(state, user, body, directory, queues, demoAppeals) {
+  if (user.role === 'student') {
+    if (body.action === 'submit') {
+      const appeal = addAppeal(state, { description: field(body, 'description', 1500), building: field(body, 'building', 100, true) }, new Date().toISOString());
+      if (!appeal) return null;
+      appeal.ownerId = user.login;
+      routePendingTasks(state, directory, queues);
+      return { id: appeal.id, assigned: state.tasks.some(({ appealIds }) => appealIds.includes(appeal.id)) };
+    }
+    if (body.action === 'reply') {
+      const id = field(body, 'id', 48);
+      if (!state.appeals.some((appeal) => appeal.id === id && appeal.ownerId === user.login)) return null;
+      return replyToClarification(state, id, body.questionNumber, field(body, 'answer', 1000));
+    }
+  }
+  if (user.role === 'service' && body.action === 'updateTask') {
+    if (state.tasks.some((task) => task.id === body.id && task.status === 'pending')) return null;
+    const task = updateTask(state, field(body, 'id', 48), user.departmentId, body.status, field(body, 'result', 1000, true));
+    return task && { id: task.id, status: task.status };
+  }
+  if (user.role === 'dispatcher') {
+    if (body.action === 'ask') return requestClarification(state, field(body, 'id', 48), field(body, 'question', 1000));
+    if (body.action === 'attach') return attachAppeal(state, field(body, 'id', 48), field(body, 'taskId', 48));
+    if (body.action === 'assign') {
+      const suggestion = body.taskId ? state.tasks.find(({ id, status }) => id === body.taskId && status === 'pending')
+        : queueSuggestions(state, directory).find(({ appealIds }) => sameIds(appealIds, body.appealIds));
+      return suggestion ? assignTask(state, suggestion, field(body, 'departmentId', 48), queues) : null;
+    }
+    if (body.action === 'import') return saveImportedRows(state, previewAppeals(field(body, 'csv', limit)).rows);
+    if (body.action === 'createIncidentTask') {
+      const appeals = body.source === 'demo' ? demoAppeals : body.source === 'imports' ? state.importedAppeals : null;
+      if (!appeals) throw new ApiError(403, 'Этот источник доступен только для анализа.');
+      const analysis = findIncidents(appeals, directory);
+      const group = createIncidentReport(analysis).groups.find(({ appealIds }) => sameIds(appealIds, body.appealIds));
+      if (!group) return null;
+      return prepareImportedTask(state, group, group.appealIds.map((id) => appeals.find((appeal) => appeal.id === id)),
+        analysis.assessments.filter(({ id }) => group.appealIds.includes(id)), queues);
+    }
+  }
+  throw new ApiError(403, 'Это действие недоступно для вашей роли.');
+}
+
+export function createApi({ storage, directory, queues, demoAppeals, allowedOrigin }) {
+  const sessions = new Map();
+  const attempts = new Map();
+  const demo = Boolean(demoAppeals);
+  const cookie = (value, age) => `unipulse_session=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${allowedOrigin?.startsWith('https:') ? '; Secure' : ''}`;
+
+  function readSession(request) {
+    const token = /(?:^|;\s*)unipulse_session=([\da-f]{64})(?:;|$)/u.exec(request.headers.cookie ?? '')?.[1];
+    const session = sessions.get(token);
+    if (!session || session.expires <= Date.now()) {
+      if (token) sessions.delete(token);
+      return null;
+    }
+    return { token, user: storage.findUser(session.login) };
+  }
+
+  return async function api(request, response, path) {
+    try {
+      if (request.method === 'POST') {
+        const port = request.socket.localPort;
+        const origins = allowedOrigin ? [allowedOrigin] : [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
+        if (!origins.includes(request.headers.origin)) throw new ApiError(403, 'Запрос должен исходить из UniPulse.');
+      }
+      const session = readSession(request);
+      if (path === '/api/login' && request.method === 'POST') {
+        const now = Date.now();
+        for (const [token, active] of sessions) if (active.expires <= now) sessions.delete(token);
+        for (const [address, entry] of attempts) if (entry.expires <= now) attempts.delete(address);
+        const address = request.socket.remoteAddress;
+        const entry = attempts.get(address) ?? { count: 0, expires: now + attemptWindow };
+        if (entry.count >= 20) throw new ApiError(429, 'Слишком много попыток. Повторите вход позже.');
+        const body = await jsonBody(request);
+        const login = field(body, 'login', 48);
+        const password = field(body, 'password', 200);
+        const account = validLogin.test(login) ? storage.findUser(login) : undefined;
+        entry.count++;
+        attempts.set(address, entry);
+        if (!await verifyPassword(password, account?.credential)) throw new ApiError(401, 'Неверный логин или пароль.');
+        attempts.delete(address);
+        if (session) sessions.delete(session.token);
+        const token = randomBytes(32).toString('hex');
+        sessions.set(token, { login, expires: now + sessionAge });
+        return send(response, 200, { user: publicUser(account) }, { 'Set-Cookie': cookie(token, sessionAge / 1000) });
+      }
+      if (path === '/api/logout' && request.method === 'POST') {
+        if (session) sessions.delete(session.token);
+        return send(response, 200, {}, { 'Set-Cookie': cookie('', 0) });
+      }
+      if (!session?.user) throw new ApiError(401, 'Войдите в UniPulse.');
+      const { user } = session;
+      if (path === '/api/workspace' && request.method === 'GET') return send(response, 200, workspace(storage.read(), user, queues, directory, storage, demo));
+      if (path !== '/api/actions' || request.method !== 'POST') throw new ApiError(404, 'Запрос не найден.');
+
+      const body = await jsonBody(request);
+      let result;
+      if (body.action === 'migrate') {
+        if (user.role !== 'dispatcher') throw new ApiError(403, 'Перенос доступен диспетчеру.');
+        const owner = storage.findUser(field(body, 'owner', 48, true));
+        if (body.legacy?.appeals?.length && owner?.role !== 'student') throw new ApiError(400, 'Выберите учётную запись студента.');
+        try {
+          result = storage.update((state) => migrateLegacy(state, body.legacy, owner?.login, queues));
+        } catch (error) {
+          if (error.code) throw error;
+          throw new ApiError(400, error.message);
+        }
+      } else {
+        result = storage.update((state) => applyAction(state, user, body, directory, queues, demoAppeals));
+      }
+      if (result === null) throw new ApiError(409, 'Данные изменились или действие недоступно. Обновите список.');
+      send(response, 200, { result });
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : error instanceof ImportError ? 400 : 500;
+      if (status === 500) console.error(error);
+      send(response, status, { error: status === 500 ? 'Не удалось обработать запрос.' : error.message });
+    }
+  };
+}

@@ -5,10 +5,10 @@ export const needsLocation = { id: 'outside', name: 'Уточнить место
 
 const campusSites = [
   {
-    id: 'sheripova', name: 'Главные корпуса', address: 'ул. А. Шерипова, 32', point: [27.45, 56.74],
+    id: 'sheripova', name: 'Главный корпус и мединститут', address: 'ул. А. Шерипова, 32', point: [27.45, 56.74],
     buildings: [
       { id: 'main', name: 'Главный корпус', address: 'Корпус № 1' },
-      { id: 'old-main', name: 'Старый главный корпус', address: 'Корпус № 2' },
+      { id: 'medical', name: 'Медицинский институт' },
     ],
   },
   { id: 'dudaev', name: 'Третий корпус', address: 'бул. Султана Дудаева, 17', point: [59.13, 50.76] },
@@ -24,12 +24,14 @@ const addresses = new Map([
 ]);
 
 const numberedSites = new Map([
-  ['1', 'main'], ['2', 'old-main'], ['3', 'dudaev'], ['4', 'ali'],
+  ['1', 'main'], ['3', 'dudaev'], ['4', 'ali'],
 ]);
+const legacySecondNumber = '2';
 const buildingNumbers = new Map([...numberedSites].map(([number, location]) => [location, number]));
 const names = new Map([
-  ['главный корпус', 'main'], ['новый главный корпус', 'main'], ['первый корпус', 'main'],
-  ['старый главный корпус', 'old-main'], ['второй корпус', 'old-main'],
+  ['главный корпус', 'main'], ['главный', 'main'], ['новый главный корпус', 'main'], ['первый корпус', 'main'],
+  ['мед', 'medical'], ['мединститут', 'medical'], ['медицинский институт', 'medical'], ['медицинский корпус', 'medical'],
+  ['старый главный корпус', 'ali'], ['старый главный', 'ali'], ['второй корпус', 'ali'],
   ['третий корпус', 'dudaev'], ['четвертый корпус', 'ali'],
   ['кампус', 'yashina'], ['учебный кампус', 'yashina'], ['учебные корпуса кампуса', 'yashina'],
 ]);
@@ -45,20 +47,34 @@ for (const site of campusSites) {
 }
 
 export function campusPoint(location) {
-  return parentSites.get(location) ?? location;
+  const site = currentCampusId(location);
+  return parentSites.get(site) ?? site;
 }
 
 export function campusLocationName(location) {
-  return locations.get(location)?.name;
+  return locations.get(currentCampusId(location))?.name;
+}
+
+export function campusBuildingNames() {
+  return campusSites.flatMap((site) => (site.buildings ?? [site]).map(({ name }) => name));
 }
 
 export function campusBuildingNumber(location) {
-  return buildingNumbers.get(location);
+  return buildingNumbers.get(currentCampusId(location));
+}
+
+function currentCampusId(location) {
+  return location === 'old-main' ? 'ali' : location;
+}
+
+export function reportedCampus(appeal) {
+  return currentCampusId(appeal.campusSite) ?? campusLocation(appeal.building);
 }
 
 function locationFromName(label) {
   const name = label.trim().replace(/\s+/gu, ' ').replace(/ чгу$/u, '');
   const number = /^(?:(?:учебный )?корпус (?:чгу )?)?0*([1-4])(?:-?(?:й|ый|ий))?(?: (?:учебный )?корпус)?$/u.exec(name)?.[1];
+  if (number === legacySecondNumber) return 'ali';
   return numberedSites.get(number) ?? names.get(name);
 }
 
@@ -76,8 +92,24 @@ export function campusLocation(building) {
 }
 
 export function locateAppeal(appeal, place) {
-  const inferred = place?.buildingFromText ? numberedSites.get(place.building) : null;
-  return appeal.campusSite ?? inferred ?? needsLocation.id;
+  const building = place?.buildingFromText ? place.building : null;
+  const inferred = numberedSites.get(building) ?? (locations.has(building) ? building : null);
+  const reported = reportedCampus(appeal);
+  if (inferred && campusPoint(inferred) === reported) return inferred;
+  return reported ?? inferred ?? needsLocation.id;
+}
+
+export function indexCampusAppeals(appeals, places) {
+  const counts = new Map([[allSites, appeals.length]]);
+  const locations = new Map();
+  for (const appeal of appeals) {
+    const location = locateAppeal(appeal, places.get(appeal.id));
+    const point = campusPoint(location);
+    locations.set(appeal.id, location);
+    counts.set(location, (counts.get(location) ?? 0) + 1);
+    if (point !== location) counts.set(point, (counts.get(point) ?? 0) + 1);
+  }
+  return { counts, locations };
 }
 
 export function createCampusView(map, list, onSelect) {

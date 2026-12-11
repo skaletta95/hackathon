@@ -10,8 +10,9 @@ export function readDepartments(source) {
 
   const directory = new Map();
   for (const { fields } of rows) {
-    const [category, categoryName, departmentId, departmentName, responsibility] = fields;
-    if (fields.length !== 5 || fields.some((field) => !field.trim()) || directory.has(category)) {
+    const [category, categoryName, departmentId, departmentName, responsibility] = fields.map((field) => field.trim());
+    if (fields.length !== 5 || !category || !categoryName || !responsibility
+      || Boolean(departmentId) !== Boolean(departmentName) || directory.has(category)) {
       throw new Error('Invalid department directory row');
     }
     directory.set(category, { categoryName, departmentId, departmentName, responsibility });
@@ -19,9 +20,14 @@ export function readDepartments(source) {
   return directory;
 }
 
+export function departmentQueues(directory) {
+  return new Map([...directory.values()].filter(({ departmentId }) => departmentId)
+    .map(({ departmentId, departmentName }) => [departmentId, departmentName]));
+}
+
 function routeFor(directory, category, symptom) {
   const department = directory.get(category);
-  return department ? {
+  return department?.departmentId ? {
     departmentId: department.departmentId,
     departmentName: department.departmentName,
     responsibility: department.responsibility,
@@ -32,16 +38,18 @@ function routeFor(directory, category, symptom) {
     departmentName: null,
     responsibility: null,
     manual: true,
+    ...(department && { reviewReason: 'Для этой темы получателя выбирает диспетчер.' }),
     nextStep: 'Уточните симптом, время и место. Выберите подразделение по справочнику вручную.',
   };
 }
 
 function assessment(appeal, directory) {
-  const description = describeAppeal(appeal);
+  const { explicitTopics, ...description } = describeAppeal(appeal);
   const { category, symptom } = description;
   return {
     id: appeal.id,
     ...description,
+    explicitDepartments: explicitTopics.map((topic) => directory.get(topic)?.departmentId).filter(Boolean),
     categoryName: directory.get(category)?.categoryName ?? 'Тема требует уточнения',
     place: placeOf(appeal, category),
     time: timeOf(appeal),
@@ -238,7 +246,11 @@ export function findIncidents(appeals, directory) {
       }
     }
     if (manualRoute) report.route = routeFor(directory, 'unknown', null);
-    return { ...report, groupId, candidates };
+    const networkReview = report.symptom?.id === 'ucomplex:unavailable'
+      ? reportsByDay.get(report.time.day).filter(({ category }) => category === 'network')
+        .map((network) => match(unique.get(report.id), network).review).find(Boolean)
+      : undefined;
+    return { ...report, groupId, candidates, networkReview };
   });
 
   return { groups, assessments };

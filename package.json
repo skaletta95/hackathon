@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "demo": "node server.mjs --demo",
+    "user": "node scripts/create-user.mjs",
     "test": "node --test"
   }
 }

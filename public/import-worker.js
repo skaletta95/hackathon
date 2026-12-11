@@ -1,4 +1,4 @@
-import { analyzeAppeals, decodeCsv, importAppeals, ImportError } from './appeals.js';
+import { analyzeAppeals, decodeCsv, importAppeals, ImportError, previewAppeals } from './appeals.js';
 import { findIncidents, readDepartments } from './incidents.js';
 
 async function loadDepartments() {
@@ -11,11 +11,21 @@ async function loadDepartments() {
   }
 }
 
-self.addEventListener('message', async ({ data: file }) => {
+self.addEventListener('message', async ({ data }) => {
   try {
-    const source = decodeCsv(await file.arrayBuffer());
-    self.postMessage({ type: 'validating' });
-    const imported = importAppeals(source);
+    if (data.mode === 'preview') {
+      const source = decodeCsv(await data.file.arrayBuffer());
+      self.postMessage({ type: 'complete', ...previewAppeals(source) });
+      return;
+    }
+    let imported;
+    if (data.mode === 'saved') {
+      imported = { appeals: data.appeals, rejected: [] };
+    } else {
+      const source = decodeCsv(await data.arrayBuffer());
+      self.postMessage({ type: 'validating' });
+      imported = importAppeals(source);
+    }
     self.postMessage({ type: 'analyzing' });
     const directory = imported.appeals.length ? await loadDepartments() : new Map();
     const analysis = findIncidents(imported.appeals, directory);

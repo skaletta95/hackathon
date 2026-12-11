@@ -87,7 +87,7 @@ function isValidDate(value) {
     && hour <= 23 && minute <= 59 && second <= 59 && offsetHour <= 23 && offsetMinute <= 59;
 }
 
-function rejectionReason(fields, acceptedIds) {
+function rejectionReason(fields) {
   if (fields.length !== columns.length) return `Число полей — ${fields.length}. Ожидается 5.`;
   const [id, date, text] = fields;
   if (!id.trim()) return 'Отсутствует ID.';
@@ -95,7 +95,6 @@ function rejectionReason(fields, acceptedIds) {
   if (!text.trim()) return 'Пустой текст.';
   if (!isValidDate(date)) return 'Некорректная дата или время. Проверьте дату и укажите смещение для времени.';
   if (redactPersonalData(id) !== id) return 'ID похож на персональные данные. Укажите технический идентификатор.';
-  if (acceptedIds.has(id)) return 'Повторный ID. Сохранена первая принятая запись.';
   return null;
 }
 
@@ -104,38 +103,67 @@ function prepareLocation(value) {
   return location && location !== redacted ? location : null;
 }
 
-export function importAppeals(source) {
+export function previewAppeals(source) {
   const records = readRecords(source.replace(/^\uFEFF/u, ''));
   const header = records.next().value?.fields;
   if (header?.length !== columns.length || !columns.every((column, index) => column === header[index])) {
     throw new ImportError('Проверьте первую строку. Нужен заголовок id,date,text,building,room с запятыми.');
   }
 
-  const acceptedIds = new Set();
-  const appeals = [];
-  const rejected = [];
+  const firstLineById = new Map();
+  const rows = [];
+  const issues = [];
 
   for (const { line, fields } of records) {
-    const reason = rejectionReason(fields, acceptedIds);
+    const reason = rejectionReason(fields);
     if (reason) {
-      rejected.push({ line, reason });
+      issues.push({ line, reason, kind: 'error' });
       continue;
     }
 
     const [id, date, text, building, room] = fields;
+    if (firstLineById.has(id)) {
+      issues.push({ line, reason: `Повторный ID «${id}» в файле. Первая принятая запись в строке ${firstLineById.get(id)}.`, kind: 'duplicate' });
+      continue;
+    }
     const campusSite = campusLocation(building);
-    acceptedIds.add(id);
-    appeals.push({
+    firstLineById.set(id, line);
+    rows.push({ line, appeal: {
       id,
       date,
       text: redactPersonalData(text.trim()),
       building: prepareLocation(building),
       room: prepareLocation(room),
       ...(campusSite && { campusSite }),
-    });
+    } });
   }
 
-  return { appeals, rejected };
+  return { rows, issues };
+}
+
+export function importAppeals(source) {
+  const { rows, issues } = previewAppeals(source);
+  return { appeals: rows.map(({ appeal }) => appeal), rejected: issues.map(({ line, reason }) => ({ line, reason })) };
+}
+
+export function checkImportedRows(rows, savedAppeals) {
+  const savedById = new Map(savedAppeals.map((appeal) => [appeal.id, appeal]));
+  const ready = [];
+  const duplicates = [];
+  for (const row of rows) {
+    const { line, appeal } = row;
+    const saved = savedById.get(appeal.id);
+    if (!saved) {
+      ready.push(row);
+      savedById.set(appeal.id, appeal);
+      continue;
+    }
+    const same = columns.every((column) => saved[column] === appeal[column]);
+    const reason = same ? `Обращение «${appeal.id}» уже импортировано.`
+      : `ID «${appeal.id}» уже импортирован с другими данными. Сохранится прежняя запись.`;
+    duplicates.push({ line, reason, kind: 'duplicate' });
+  }
+  return { ready, duplicates };
 }
 
 export function analyzeAppeals(appeals) {

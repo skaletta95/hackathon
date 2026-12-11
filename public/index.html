@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Карта обращений Чеченского государственного университета в UniPulse">
-    <title>Обращения по корпусам — UniPulse</title>
+    <meta name="description" content="Обращения о кампусе и сервисах Чеченского государственного университета">
+    <title>Обращения университета — UniPulse</title>
     <link rel="stylesheet" href="./styles.css">
     <script defer src="./vendor/gsap.min.js"></script>
     <script defer src="./vendor/ScrollTrigger.min.js"></script>
@@ -16,34 +16,110 @@
     <header class="topbar">
       <div class="page-width topbar-inner">
         <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span> UniPulse</div>
-        <div class="workspace-actions">
-          <button class="button secondary" id="demo" type="button">Запустить демо</button>
-          <button class="button primary" id="toggle-upload" type="button" aria-controls="import-layout" aria-expanded="false">Загрузить CSV</button>
+        <div id="session-account" class="overview-actions" hidden>
+          <span id="session-label"></span>
+          <button class="button secondary" id="logout" type="button">Выйти</button>
         </div>
       </div>
     </header>
 
     <main class="page-width">
-      <header class="intro" data-motion="intro">
-        <h1><span>Обращения</span> <span class="intro-accent">по корпусам</span></h1>
-        <p>Чеченский государственный университет им. А. А. Кадырова</p>
-      </header>
-      <p id="status" role="status" aria-live="polite"></p>
+      <p id="workflow-status" class="workflow-status" role="status" aria-live="polite"></p>
+      <section id="sign-in" class="workspace" aria-labelledby="sign-in-title">
+        <header class="workspace-heading"><h1 id="sign-in-title">Вход в UniPulse</h1></header>
+        <div class="panel workspace-panel sign-in-panel">
+          <form id="login-form" class="workspace-form">
+            <label>Логин <input name="login" autocomplete="username" maxlength="48" required></label>
+            <label>Пароль <input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
+            <button type="submit" class="button primary">Войти</button>
+          </form>
+        </div>
+      </section>
 
-      <div class="import-layout" id="import-layout" hidden>
+      <section id="student-cabinet" class="workspace" aria-labelledby="student-title" hidden>
+        <header class="workspace-heading">
+          <h1 id="student-title">Мои обращения</h1>
+        </header>
+        <div class="student-layout">
+          <section class="panel workspace-panel" aria-labelledby="new-appeal-title">
+            <h2 id="new-appeal-title">Сообщить о проблеме</h2>
+            <form id="student-form" class="workspace-form">
+              <label>Что произошло?
+                <textarea name="description" rows="4" maxlength="1500" required placeholder="Например, в аудитории 305 пропал Wi-Fi во время пары"></textarea>
+              </label>
+              <label>Корпус или площадка (необязательно)
+                <input name="building" list="student-campus-options" maxlength="100" placeholder="Выберите или укажите">
+                <datalist id="student-campus-options"></datalist>
+              </label>
+              <p class="field-note">Если знаете аудиторию или название сервиса, напишите их в сообщении.</p>
+              <button type="submit" class="button primary">Отправить обращение</button>
+            </form>
+          </section>
+          <section aria-labelledby="student-history-title">
+            <h2 class="workspace-list-title" id="student-history-title">История и статусы</h2>
+            <div class="workspace-list" id="student-appeals"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="service-cabinet" class="workspace" aria-labelledby="service-title" hidden>
+        <header class="workspace-heading workspace-heading-row">
+          <h1 id="service-title">Задачи отдела</h1>
+          <p id="service-department"></p>
+        </header>
+        <h2 class="workspace-list-title">Активные задачи</h2>
+        <div class="workspace-list" id="service-active"></div>
+        <h2 class="workspace-list-title workspace-history">Выполненные задачи</h2>
+        <div class="workspace-list" id="service-completed"></div>
+      </section>
+
+      <section id="dispatcher-cabinet" aria-label="Кабинет диспетчера" hidden>
+        <div class="dispatcher-toolbar">
+          <div class="dispatcher-nav" role="group" aria-label="Раздел диспетчера">
+            <button type="button" class="button secondary" data-desk="queue" aria-controls="dispatcher-queue" aria-pressed="true">Очередь</button>
+            <button type="button" class="button secondary" data-desk="analysis" aria-controls="dispatcher-analysis" aria-pressed="false">Карта и анализ</button>
+            <button type="button" class="button secondary" data-desk="import" aria-controls="dispatcher-import" aria-pressed="false">Импорт CSV</button>
+            <button type="button" class="button secondary" data-desk="reports" aria-controls="dispatcher-reports" aria-pressed="false">Отчёты</button>
+          </div>
+        </div>
+        <section id="dispatcher-queue" class="workspace" aria-labelledby="dispatcher-title">
+          <header class="workspace-heading">
+            <h1 id="dispatcher-title">Очередь диспетчера</h1>
+            <p>Проверьте спорные обращения, запросите подробности или добавьте обращение к открытой задаче.</p>
+          </header>
+          <details id="legacy-transfer" class="panel workspace-panel" hidden>
+            <summary>Перенести данные из этого браузера</summary>
+            <form id="legacy-form" class="workspace-form">
+              <p class="field-note" id="legacy-counts"></p>
+              <label id="legacy-owner-label">Владелец прежних студенческих обращений
+                <select id="legacy-owner" name="owner"></select>
+              </label>
+            </form>
+          </details>
+          <h2 class="workspace-list-title">Требуют решения</h2>
+          <div class="workspace-list" id="dispatcher-pending"></div>
+          <section id="dispatcher-waiting" aria-labelledby="dispatcher-waiting-title" hidden>
+            <h2 class="workspace-list-title workspace-history" id="dispatcher-waiting-title">Ждут ответа студента</h2>
+            <div class="workspace-list" id="dispatcher-waiting-appeals"></div>
+          </section>
+          <h2 class="workspace-list-title workspace-history">Отправленные задачи</h2>
+          <div class="workspace-list" id="dispatcher-sent"></div>
+        </section>
+
+      <section id="dispatcher-import" class="workspace" aria-labelledby="import-title" hidden>
+      <header class="workspace-heading workspace-heading-row">
+        <h1 id="import-title">Импорт CSV</h1>
+        <button class="button secondary" id="demo" type="button">Запустить демо</button>
+      </header>
+      <div class="import-layout" id="import-layout">
         <section class="panel upload" aria-labelledby="upload-title">
           <h2 id="upload-title">Файл обращений</h2>
-          <form id="upload-form">
-            <div class="drop-zone" id="drop-zone">
-              <span class="file-icon" aria-hidden="true">CSV</span>
-              <p id="file-label">Перетащите CSV сюда</p>
-              <input id="file" type="file" accept=".csv,text/csv" aria-label="Выбрать CSV" aria-describedby="format-title">
-              <label class="button secondary" for="file" id="choose-file">Выбрать CSV</label>
-            </div>
-            <div class="form-actions">
-              <button class="button primary" id="run" type="submit" disabled>Запустить анализ</button>
-            </div>
-          </form>
+          <div class="drop-zone" id="drop-zone">
+            <span class="file-icon" aria-hidden="true">CSV</span>
+            <p id="file-label">Перетащите CSV сюда</p>
+            <input id="file" type="file" accept=".csv,text/csv" aria-label="Выбрать CSV" aria-describedby="format-title">
+            <label class="button secondary" for="file" id="choose-file">Выбрать CSV</label>
+          </div>
         </section>
 
         <aside class="panel format" aria-labelledby="format-title">
@@ -55,15 +131,83 @@
             <div><dt>Разделитель</dt><dd>Запятая</dd></div>
             <div><dt>Дата</dt><dd><time datetime="2026-12-10">2026-12-10</time></dd></div>
           </dl>
-          <p class="format-note">В <code class="inline-code">building</code> подойдут номер корпуса, например 3, его название или адрес. Если место неизвестно, оставьте соответствующее поле пустым.</p>
+          <p class="format-note">Для <code class="inline-code">building</code> подойдут номер, название корпуса или адрес. Неизвестные корпус и аудиторию можно оставить пустыми.</p>
         </aside>
       </div>
+      <p class="workflow-status" id="import-status" role="status" aria-live="polite"></p>
+      <section id="import-preview" aria-labelledby="import-preview-title" hidden>
+        <div class="section-heading">
+          <h2 id="import-preview-title" tabindex="-1">Предпросмотр импорта</h2>
+          <div class="overview-actions">
+            <button class="button primary" id="confirm-import" type="button" disabled>Импортировать</button>
+            <button class="button secondary" id="import-open-map" type="button" hidden>Открыть на карте</button>
+          </div>
+        </div>
+        <dl class="metrics" aria-label="Результат проверки файла">
+          <div class="panel metric"><dt id="import-ready-label">Готовы к импорту</dt><dd id="import-ready-count">0</dd></div>
+          <div class="panel metric"><dt>Дубли</dt><dd id="import-duplicate-count">0</dd></div>
+          <div class="panel metric"><dt>Ошибки</dt><dd id="import-error-count">0</dd></div>
+        </dl>
+        <section class="panel result-panel" id="import-issues" aria-labelledby="import-issues-title" hidden>
+          <h3 id="import-issues-title">Пропущенные строки</h3>
+          <p>Номер соответствует первой строке записи в файле.</p>
+          <div class="import-table-scroll" role="region" aria-labelledby="import-issues-title" tabindex="0">
+            <table><thead><tr><th scope="col">Строка</th><th scope="col">Тип</th><th scope="col">Причина</th></tr></thead><tbody id="import-issue-rows"></tbody></table>
+          </div>
+        </section>
+        <section class="panel result-panel" id="import-valid" aria-labelledby="import-rows-title" hidden>
+          <h3 id="import-rows-title">Записи к импорту</h3>
+          <div class="import-table-scroll" role="region" aria-labelledby="import-rows-title" tabindex="0">
+            <table class="import-preview-table"><thead><tr><th scope="col">Строка</th><th scope="col">ID</th><th scope="col">Дата</th><th scope="col">Обращение</th><th scope="col">Место</th></tr></thead><tbody id="import-valid-rows"></tbody></table>
+          </div>
+          <button type="button" class="button secondary" id="import-more" hidden>Показать ещё строки</button>
+        </section>
+      </section>
+      </section>
+
+      <section id="dispatcher-reports" class="workspace" aria-labelledby="reports-title" hidden>
+        <header class="workspace-heading"><h1 id="reports-title">Отчёты</h1></header>
+        <div class="student-layout">
+          <section class="panel workspace-panel" aria-labelledby="report-student-title">
+            <h2 id="report-student-title">Обращения с сайта</h2>
+            <div class="workspace-form">
+              <p class="field-note" id="report-student-scope"></p>
+              <button type="button" class="button secondary" id="download-student" disabled>Скачать обращения в CSV</button>
+            </div>
+          </section>
+          <section class="panel workspace-panel" aria-labelledby="report-import-title">
+            <h2 id="report-import-title">Обращения и инциденты из CSV</h2>
+            <div class="workspace-form">
+              <label>Источник <select id="report-source"><option value="imports">Импортированные обращения</option><option value="demo" hidden disabled>Демонстрационные данные</option></select></label>
+              <p class="field-note" id="report-csv-status" aria-live="polite"></p>
+              <div class="overview-actions">
+                <button type="button" class="button secondary" id="download" disabled>Скачать все обращения в CSV</button>
+                <button type="button" class="button secondary" id="download-incidents" disabled>Скачать все группы в CSV</button>
+              </div>
+              <label>Группа инцидента <select id="report-group" disabled><option value="">Выберите группу</option></select></label>
+              <button type="button" class="button secondary" id="download-group" disabled>Скачать группу в CSV</button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <div id="dispatcher-analysis" hidden>
+      <header class="intro" data-motion="intro">
+        <h1><span>Обращения</span> <span class="intro-accent">по корпусам</span></h1>
+        <p>Чеченский государственный университет им. А. А. Кадырова</p>
+      </header>
+      <p id="status" role="status" aria-live="polite"></p>
 
       <section class="campus-layout" aria-labelledby="map-title">
         <div class="panel map-card" data-motion="map">
           <div class="map-heading">
             <h2 id="map-title" tabindex="-1">Карта Грозного</h2>
-            <p class="map-source" id="map-source">Данные не загружены</p>
+            <p class="map-source" id="map-source">Обращения с сайта</p>
+            <div class="workspace-switch map-sources" id="map-sources" role="group" aria-label="Источник обращений" hidden>
+              <button type="button" class="button" id="map-show-student" aria-pressed="true">С сайта</button>
+              <button type="button" class="button" id="map-show-csv" aria-pressed="false" hidden>Из CSV</button>
+              <button type="button" class="button" id="map-show-demo" aria-pressed="false" hidden>Демо CSV</button>
+            </div>
           </div>
           <div class="campus-map" aria-label="Расположение площадок ЧГУ в Грозном" role="group">
             <div class="map-world" id="map-world">
@@ -79,12 +223,21 @@
         <aside class="panel campus-panel" aria-labelledby="campus-title" data-motion="campuses">
           <div class="campus-panel-heading">
             <h2 id="campus-title">Площадки</h2>
-            <p id="campus-total" aria-live="polite">Загрузите CSV или откройте демо.</p>
+            <p id="campus-total" aria-live="polite">Обращений с сайта пока нет.</p>
           </div>
           <div class="campus-list" id="campus-list" role="group" aria-label="Фильтр по площадке"></div>
           <p class="campus-note" id="campus-note"></p>
-          <a class="campus-results" id="campus-results" href="#results-title" hidden>К результатам анализа <span aria-hidden="true">↓</span></a>
+          <a class="campus-results" id="campus-results" href="#student-map-title" hidden><span id="campus-results-label">К обращениям</span> <span aria-hidden="true">↓</span></a>
         </aside>
+      </section>
+
+      <section id="student-map-results" class="panel result-panel" aria-labelledby="student-map-title">
+        <div class="section-heading">
+          <h2 id="student-map-title" tabindex="-1">Обращения с сайта</h2>
+        </div>
+        <p id="student-map-description" aria-live="polite"></p>
+        <div id="student-map-appeals"></div>
+        <button type="button" class="button secondary" id="student-map-more" hidden>Показать ещё</button>
       </section>
 
       <div id="results" hidden>
@@ -93,7 +246,6 @@
             <h2 id="results-title" tabindex="-1">Обзор инцидентов</h2>
             <div class="overview-actions">
               <button type="button" class="button primary" id="demo-example" hidden>Открыть пример инцидента</button>
-              <button type="button" class="button secondary" id="download-incidents">Скачать все группы в CSV</button>
             </div>
           </div>
           <dl class="metrics" data-motion="metrics">
@@ -103,7 +255,6 @@
           </dl>
           <dl class="import-metrics">
             <div><dt>Без корпуса или аудитории</dt><dd id="incomplete">0</dd></div>
-            <div><dt>Отклонено</dt><dd id="rejected-count">0</dd></div>
           </dl>
 
           <section class="panel result-panel" aria-labelledby="incidents-title" data-motion="lift">
@@ -120,19 +271,9 @@
             </div>
           </section>
 
-          <section id="rejections" class="panel result-panel" aria-labelledby="rejections-title" data-motion="lift" hidden>
-            <h3 id="rejections-title">Отклонённые записи</h3>
-            <p>Исправьте записи в исходном CSV и загрузите файл снова. Указана строка, с которой начинается запись.</p>
-            <table class="rejections-table">
-              <thead><tr><th scope="col">Строка</th><th scope="col">Причина</th></tr></thead>
-              <tbody id="rejected-rows"></tbody>
-            </table>
-          </section>
-
           <section class="panel result-panel" aria-labelledby="appeals-title" data-motion="lift">
             <div class="section-heading">
               <h3 id="appeals-title">Принятые обращения</h3>
-              <button type="button" class="button secondary" id="download">Скачать все обращения в CSV</button>
             </div>
             <p id="appeals-description"></p>
             <div id="appeals"></div>
@@ -143,7 +284,9 @@
         <section id="group-detail" aria-labelledby="group-hypothesis" hidden>
           <div class="section-heading">
             <button type="button" class="button secondary" id="back-to-overview">К обзору</button>
-            <button type="button" class="button primary" id="download-group">Скачать группу в CSV</button>
+            <div class="overview-actions">
+              <button type="button" class="button primary" id="prepare-group">Создать задачу</button>
+            </div>
           </div>
           <div class="panel group-intro">
             <h2 id="group-hypothesis" tabindex="-1"></h2>
@@ -177,6 +320,8 @@
           </section>
         </section>
       </div>
+      </div>
+      </section>
 
       <template id="appeal-template">
         <details class="appeal">

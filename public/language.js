@@ -4,6 +4,18 @@ export function normalize(text) {
   return text.normalize('NFKC').toLowerCase().replaceAll('ё', 'е').replaceAll(/[‐‑‒–—−]/gu, '-');
 }
 
+export const appealServices = new Map([
+  ['ucomplex', 'UComplex'], ['network', 'Интернет и Wi-Fi'], ['library', 'Электронная библиотека'],
+]);
+
+export function appealDescription({ text, clarifications = [] }) {
+  return [text, ...clarifications.map(({ answer }) => answer).filter(Boolean)].join('\n');
+}
+
+function normalizeServiceName(text) {
+  return normalize(text).replace(/(?<![\p{L}\d])ю[ -]?комплекс(?:а|у|е|ом)?(?![\p{L}\d])/gu, 'ucomplex');
+}
+
 const stopWords = new Set('это все или еще где как что уже после перед только меня него очень если всем была было есть опять сегодня вчера одновременно'.split(' '));
 
 function frequencies(text) {
@@ -67,30 +79,39 @@ function bestTopic(scores, text, building) {
 }
 
 export function describeAppeal(appeal) {
-  const text = normalize(appeal.text);
+  const description = appealDescription(appeal);
+  const text = normalizeServiceName(description);
+  const serviceName = appealServices.get(appeal.service);
+  const serviceText = serviceName ? `${normalize(serviceName)} ${text}` : text;
   const features = vector(frequencies(text));
   const scores = model.map((symptom) => {
-    const matched = symptom.cues.filter((cue) => cue.test(text));
+    const cueText = symptom.category === 'ucomplex' && appeal.service === 'ucomplex' ? serviceText : text;
+    const matched = symptom.cues.filter((cue) => cue.test(cueText));
     const lexical = similarity(features, symptom.vector);
     return { symptom, matched, score: matched.length * 0.60 + lexical };
   });
-  const topic = bestTopic(scores, text, appeal.building);
+  const topic = bestTopic(scores, serviceText, appeal.building);
   const [best, alternative] = scores.filter(({ symptom }) => symptom.category === topic.category)
     .sort((left, right) => right.score - left.score);
   const informationRequest = /^(?:подскажите|скажите|где можно|как получить)/u.test(text)
-    && !/(?:не работа|не откры|ошиб|пропал|отказ|не получ|не уда|сломан|не гор)/u.test(text);
+    && !/(?:не работа|не откры|ошиб|пропал|отказ|не получ|не уда|не могу (?:войти|зайти)|сломан|не гор)/u.test(text);
   const symptom = !informationRequest && best?.score >= 0.37 && (!alternative || best.score - alternative.score >= 0.10)
     ? best.symptom : null;
 
-  const sentences = appeal.text.split(/(?<=[.!?])\s+|\r?\n/u).filter(Boolean);
-  const excerpt = sentences.find((sentence) => best?.matched.some((cue) => cue.test(normalize(sentence))))
+  const sentences = description.split(/(?<=[.!?])\s+|\r?\n/u).filter(Boolean);
+  const excerpt = sentences.find((sentence) => best?.matched.some((cue) => cue.test(normalizeServiceName(sentence))))
     ?? sentences[0] ?? appeal.text;
 
   return {
     ...topic,
+    explicitTopics: [...new Set([
+      ...(serviceName ? [appeal.service] : []),
+      ...scores.filter(({ symptom, matched }) => matched.length
+        && topicCues[symptom.category]?.test(text)).map(({ symptom }) => symptom.category),
+    ])],
     symptom: symptom ? { id: symptom.id, label: symptom.label, check: symptom.check } : null,
     excerpt: excerpt.length > 240 ? `${excerpt.slice(0, 237)}…` : excerpt,
-    serviceNamed: /ucomplex/u.test(text),
+    serviceNamed: /ucomplex/u.test(serviceText),
     otherServicesWork: /(?:другие|остальные) (?:сайты|сервисы|приложения)\s+(?:в порядке|(?:нормально )?(?:работают|открываются|доступны))|интернет (?:есть|работает)|через мобильн.{0,10}(?:данн|интернет)/u.test(text),
     features,
   };
