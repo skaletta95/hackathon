@@ -162,7 +162,7 @@ export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = 
         body: JSON.stringify({
           model,
           messages: [{ role: 'system', content: batched ? batchRules : rules }, { role: 'user', content: message }],
-          max_tokens: 300 * texts.length,
+          max_tokens: batched ? 500 * texts.length : 300,
           thinking: { type: 'disabled' },
           response_format: {
             type: 'json_schema',
