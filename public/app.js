@@ -1,6 +1,6 @@
 import { exportAppeals } from './appeals.js';
 import { createIncidentReport, exportIncidents } from './incident-report.js';
-import { allSites, campusSites, createCampusView, locateAppeal, outsideMap } from './campus.js';
+import { allSites, campusLocationName, campusPoint, createCampusView, locateAppeal, needsLocation } from './campus.js';
 
 const byId = (id) => document.getElementById(id);
 const form = byId('upload-form');
@@ -181,7 +181,11 @@ function createAppealCard(appeal, assessment) {
   const date = card.querySelector('.appeal-date');
   date.dateTime = appeal.date;
   date.textContent = appeal.date.replace('T', ' ');
-  const building = appeal.building ? (/^\d+$/u.test(appeal.building) ? `Корпус ${appeal.building}` : appeal.building) : 'Корпус не указан';
+  const location = appealSites.get(appeal.id);
+  const knownBuilding = location === needsLocation.id ? null : campusLocationName(location);
+  const buildingFromText = assessments.get(appeal.id)?.place.buildingFromText;
+  const sourceBuilding = /^\d+$/u.test(appeal.building ?? '') ? `Корпус ${appeal.building}` : appeal.building;
+  const building = knownBuilding ? `${knownBuilding}${buildingFromText ? ' (по тексту)' : ''}` : sourceBuilding ?? 'Корпус не указан';
   const room = appeal.room ? (/^\d/u.test(appeal.room) ? `Ауд. ${appeal.room}` : appeal.room) : 'Аудитория не указана';
   card.querySelector('.appeal-place').textContent = `${building} · ${room}`;
   card.querySelector('.appeal-text').textContent = appeal.text;
@@ -265,10 +269,15 @@ function showOverview() {
 
 byId('back-to-overview').addEventListener('click', () => showOverview()?.focus());
 
+function matchesSelectedSite(id) {
+  const location = appealSites.get(id);
+  return selectedSite === allSites || selectedSite === location || selectedSite === campusPoint(location);
+}
+
 function renderIncidentRows() {
   const rows = document.createDocumentFragment();
   for (const group of groups.values()) {
-    if (selectedSite !== allSites && !group.appealIds.some((id) => appealSites.get(id) === selectedSite)) continue;
+    if (!group.appealIds.some(matchesSelectedSite)) continue;
     const row = rows.appendChild(document.createElement('tr'));
     const title = row.insertCell();
     const button = document.createElement('button');
@@ -297,10 +306,10 @@ function renderIncidentRows() {
 
 function renderResultScope() {
   const filtered = selectedSite !== allSites;
-  const label = campusSites.find(({ id }) => id === selectedSite)?.name ?? 'Вне карты';
+  const label = campusLocationName(selectedSite) ?? '';
   byId('incidents-scope').hidden = !filtered;
   byId('incidents-scope').textContent = label;
-  visibleAppeals = filtered ? appeals.filter(({ id }) => appealSites.get(id) === selectedSite) : appeals;
+  visibleAppeals = filtered ? appeals.filter(({ id }) => matchesSelectedSite(id)) : appeals;
   byId('appeals-description').textContent = visibleAppeals.length
     ? 'Откройте обращение по исходному ID, чтобы сверить выводы анализа с текстом.'
     : 'В этой выборке нет принятых обращений.';
@@ -324,17 +333,20 @@ function renderResults(result, isDemo) {
   const report = createIncidentReport(result.analysis);
   groups = new Map(report.groups.map((group) => [group.id, group]));
   campusCounts = new Map([[allSites, appeals.length]]);
-  for (const { id, campusSite } of appeals) {
-    const site = locateAppeal(campusSite, assessments.get(id)?.place.building, isDemo);
-    appealSites.set(id, site);
-    campusCounts.set(site, (campusCounts.get(site) ?? 0) + 1);
+  for (const appeal of appeals) {
+    const location = locateAppeal(appeal, assessments.get(appeal.id)?.place);
+    const point = campusPoint(location);
+    appealSites.set(appeal.id, location);
+    campusCounts.set(location, (campusCounts.get(location) ?? 0) + 1);
+    if (point !== location) campusCounts.set(point, (campusCounts.get(point) ?? 0) + 1);
   }
-  const mappedCount = appeals.length - (campusCounts.get(outsideMap) ?? 0);
+  const unplaced = campusCounts.get(needsLocation.id) ?? 0;
+  const mappedCount = appeals.length - unplaced;
   byId('map-source').textContent = isDemo ? 'Демонстрационные данные' : 'Загруженный CSV';
   byId('campus-total').textContent = `На карте ${number.format(mappedCount)} из ${number.format(appeals.length)} обращений`;
-  byId('campus-note').textContent = isDemo
-    ? 'В демо номера корпусов условно связаны с площадками ЧГУ.'
-    : 'Для размещения на карте укажите адрес площадки в столбце building.';
+  byId('campus-note').textContent = unplaced
+    ? 'Для записей с неясным местом укажите корпус, его номер или адрес в столбце building.'
+    : '';
   renderCampusView(campusCounts, selectedSite);
   const example = isDemo && report.groups.find(({ appealIds }) => appealIds.includes('H001'));
   demoExample.hidden = !example;

@@ -1,4 +1,5 @@
 import { normalize } from './language.js';
+import { campusBuildingNumber } from './campus.js';
 
 const ordinals = [
   /^(?:перв|1(?:-|$))/u, /^(?:втор|2(?:-|$))/u, /^(?:трет|3(?:-|$))/u,
@@ -44,7 +45,7 @@ export function placeOf(appeal, category) {
   if (category === 'schedule') {
     for (const [, number] of text.matchAll(/объявлени.{0,15}номером\s+(\d{2,4})(?!\d)/gu)) rooms.push(numberKey(number));
   }
-  const reportedBuilding = appeal.building ? buildingKey(appeal.building) : null;
+  const reportedBuilding = campusBuildingNumber(appeal.campusSite) ?? (appeal.building ? buildingKey(appeal.building) : null);
   const reportedRoom = appeal.room ? roomKey(appeal.room) : null;
   if (category === 'student_records' && (!reportedRoom || /^(?:кабинет|окно) выдачи$/u.test(reportedRoom))
     && /(?:окно|кабинет).{0,18}выдач[аи]|готов[а-я]+ справк.{0,30}(?:отдава|выдава)/u.test(text)) {
