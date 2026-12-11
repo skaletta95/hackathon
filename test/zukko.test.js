@@ -160,6 +160,7 @@ test('пакет отправляет каждое обращение в Zukko �
     directory: new Map([['network', { categoryName: 'Интернет и Wi-Fi' }]]),
     async fetcher(_url, { body }) {
       upstreamCalls += 1;
+      if (upstreamCalls === 2) return Response.json({ choices: [{ finish_reason: 'length' }] });
       const { messages, response_format } = JSON.parse(body);
       assert.deepEqual(JSON.parse(messages[1].content), [
         { index: 0, text: texts[0] },
@@ -178,9 +179,11 @@ test('пакет отправляет каждое обращение в Zukko �
   server.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/appeal-classification`, {
+  const endpoint = `http://127.0.0.1:${server.address().port}/api/appeal-classification`;
+  const request = {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts }),
-  });
+  };
+  const response = await fetch(endpoint, request);
   assert.equal(response.status, 200);
   const { results } = await response.json();
   assert.equal(upstreamCalls, 1);
@@ -188,4 +191,7 @@ test('пакет отправляет каждое обращение в Zukko �
   assert.equal(results[0].classification.category, 'network');
   assert.match(results[1].error, /корректный ответ/u);
   assert.equal(results[2].classification.category, 'unknown');
+  const truncated = await fetch(endpoint, request);
+  assert.equal(truncated.status, 502);
+  assert.equal((await truncated.json()).code, 'invalid_classification');
 });

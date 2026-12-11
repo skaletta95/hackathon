@@ -6,6 +6,7 @@ const model = 'deepseek-v4.1-flash';
 const maxBodyBytes = 1024 * 1024;
 const maxBatchSize = 4;
 const invalidAnswer = 'Не удалось получить корректный ответ от Zukko.';
+class InvalidClassification extends Error {}
 const symptomCategories = new Map(symptoms.map(({ id, category }) => [id, category]));
 const providerErrors = new Map([
   [401, 'Zukko отклонил API-ключ. Проверьте его и перезапустите сервер.'],
@@ -183,15 +184,15 @@ export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = 
 
       const payload = await upstream.json();
       const choice = payload.choices?.[0];
-      if (choice?.finish_reason === 'length') throw new Error('Truncated response');
+      if (choice?.finish_reason === 'length') throw new InvalidClassification('Truncated response');
       const answer = JSON.parse(choice?.message?.content);
       if (!batched) {
         const classification = validateClassification(answer, texts[0]);
-        if (!classification) throw new Error('Invalid classification');
+        if (!classification) throw new InvalidClassification('Invalid classification');
         sendJson(response, 200, classification);
         return;
       }
-      if (!Array.isArray(answer?.results)) throw new Error('Invalid batch');
+      if (!Array.isArray(answer?.results)) throw new InvalidClassification('Invalid batch');
       const indexed = new Map();
       for (const result of answer.results) {
         const index = result?.index;
@@ -208,7 +209,8 @@ export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = 
       const message = error.name === 'TimeoutError'
         ? `Zukko не ответил за ${timeoutSeconds} секунд.`
         : invalidAnswer;
-      sendJson(response, 502, { error: message });
+      const malformed = error instanceof InvalidClassification || error instanceof SyntaxError;
+      sendJson(response, 502, { error: message, ...(batched && malformed && { code: 'invalid_classification' }) });
     }
   };
 }
