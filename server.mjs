@@ -9,7 +9,8 @@ const assets = new Map([
   ['/departments.csv', departments],
   ['/data/departments.csv', departments],
   ['/data/holdout/appeals.csv', ['./data/holdout/appeals.csv', 'text/csv']],
-  ...['app.js', 'campus.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js'].map((file) => [
+  ...['app.js', 'campus.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js',
+    'motion.js', 'vendor/gsap.min.js', 'vendor/ScrollTrigger.min.js'].map((file) => [
     `/${file}`, [`./public/${file}`, 'text/javascript'],
   ]),
 ]);

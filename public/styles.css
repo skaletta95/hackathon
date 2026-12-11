@@ -76,6 +76,16 @@ h3 { font-size: 1.1rem; letter-spacing: -.015em; }
 .campus-map { position: relative; isolation: isolate; overflow: hidden; flex: 1; min-height: clamp(330px, 30vw, 425px); border-radius: 13px; background: #10251e; }
 .map-world { position: absolute; width: 100%; aspect-ratio: 1228 / 1360; top: 50%; left: 0; transform: translateY(-50%); }
 .map-world img { display: block; width: 100%; height: auto; }
+.map-light {
+  position: absolute;
+  inset: 0 auto 0 -46%;
+  width: 46%;
+  visibility: hidden;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 12%, #93efb416 46%, #93efb42d 53%, transparent 92%);
+}
+.has-map-sweep .map-light { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .map-light { display: none; } }
 .map-world .river-label { position: absolute; left: 16.2%; top: 49%; color: #aacac5; font-size: .75rem; font-style: italic; pointer-events: none; }
 .map-north, .map-scale, .map-credit { position: absolute; background: #0e201a; color: #c3d9cd; font: 500 .69rem/1.4 ui-monospace, 'Cascadia Mono', monospace; }
 .map-north { top: 13px; right: 13px; padding: 5px 8px; border-radius: 6px; }

@@ -6,7 +6,10 @@
     <meta name="description" content="Карта обращений Чеченского государственного университета в UniPulse">
     <title>Обращения по корпусам — UniPulse</title>
     <link rel="stylesheet" href="./styles.css">
+    <script defer src="./vendor/gsap.min.js"></script>
+    <script defer src="./vendor/ScrollTrigger.min.js"></script>
     <script type="module" src="./app.js"></script>
+    <script type="module" src="./motion.js"></script>
   </head>
   <body>
     <header class="topbar">
@@ -20,7 +23,7 @@
     </header>
 
     <main class="page-width">
-      <header class="intro">
+      <header class="intro" data-motion="intro">
         <h1>Обращения по корпусам</h1>
         <p>Чеченский государственный университет им. А. А. Кадырова</p>
       </header>
@@ -56,7 +59,7 @@
       </div>
 
       <section class="campus-layout" aria-labelledby="map-title">
-        <div class="panel map-card">
+        <div class="panel map-card" data-motion="map">
           <div class="map-heading">
             <h2 id="map-title" tabindex="-1">Карта Грозного</h2>
             <p class="map-source" id="map-source">Данные не загружены</p>
@@ -66,13 +69,14 @@
               <img src="./grozny-map.svg" width="1228" height="1360" alt="">
               <span class="river-label" aria-hidden="true">Сунжа</span>
             </div>
+            <div class="map-light" aria-hidden="true"></div>
             <div class="map-north" aria-label="Север вверху">↑ С</div>
             <div class="map-scale" aria-hidden="true">1 км</div>
             <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
           </div>
         </div>
 
-        <aside class="panel campus-panel" aria-labelledby="campus-title">
+        <aside class="panel campus-panel" aria-labelledby="campus-title" data-motion="campuses">
           <div class="campus-panel-heading">
             <h2 id="campus-title">Площадки</h2>
             <p id="campus-total" aria-live="polite">Загрузите CSV или откройте демо.</p>
@@ -85,14 +89,14 @@
 
       <div id="results" hidden>
         <section id="overview" aria-labelledby="results-title">
-          <div class="section-heading">
+          <div class="section-heading" data-motion="lift">
             <h2 id="results-title" tabindex="-1">Обзор инцидентов</h2>
             <div class="overview-actions">
               <button type="button" class="button primary" id="demo-example" hidden>Открыть пример инцидента</button>
               <button type="button" class="button secondary" id="download-incidents">Скачать все группы в CSV</button>
             </div>
           </div>
-          <dl class="metrics">
+          <dl class="metrics" data-motion="metrics">
             <div class="panel metric"><dt>Обработано обращений</dt><dd id="processed">0</dd></div>
             <div class="panel metric"><dt>Выявлено групп</dt><dd id="group-count">0</dd></div>
             <div class="panel metric"><dt>Обращений вне групп</dt><dd id="outside-groups">0</dd></div>
@@ -102,7 +106,7 @@
             <div><dt>Отклонено</dt><dd id="rejected-count">0</dd></div>
           </dl>
 
-          <section class="panel result-panel" aria-labelledby="incidents-title">
+          <section class="panel result-panel" aria-labelledby="incidents-title" data-motion="lift">
             <h3 id="incidents-title">Возможные инциденты</h3>
             <p id="incidents-scope" aria-live="polite" hidden></p>
             <p id="no-incidents" hidden>По загруженным обращениям не выявлено групп.</p>
@@ -116,7 +120,7 @@
             </div>
           </section>
 
-          <section id="rejections" class="panel result-panel" aria-labelledby="rejections-title" hidden>
+          <section id="rejections" class="panel result-panel" aria-labelledby="rejections-title" data-motion="lift" hidden>
             <h3 id="rejections-title">Отклонённые записи</h3>
             <p>Исправьте записи в исходном CSV и загрузите файл снова. Указана строка, с которой начинается запись.</p>
             <table class="rejections-table">
@@ -125,7 +129,7 @@
             </table>
           </section>
 
-          <section class="panel result-panel" aria-labelledby="appeals-title">
+          <section class="panel result-panel" aria-labelledby="appeals-title" data-motion="lift">
             <div class="section-heading">
               <h3 id="appeals-title">Принятые обращения</h3>
               <button type="button" class="button secondary" id="download">Скачать все обращения в CSV</button>
@@ -150,7 +154,7 @@
               <div><dt>Связанных обращений</dt><dd id="group-size"></dd></div>
             </dl>
           </div>
-          <div class="group-grid">
+          <div class="group-grid" data-motion="evidence">
             <section class="panel result-panel" aria-labelledby="evidence-title">
               <h3 id="evidence-title">Основания связи</h3>
               <ul class="reason-list" id="group-reasons"></ul>
@@ -162,11 +166,11 @@
               <dl class="group-followup"><dt>Следующий шаг</dt><dd id="group-next-step"></dd></dl>
             </section>
           </div>
-          <section class="panel result-panel" aria-labelledby="group-appeals-title">
+          <section class="panel result-panel" aria-labelledby="group-appeals-title" data-motion="lift">
             <h3 id="group-appeals-title">Связанные обращения</h3>
             <div class="group-appeals" id="group-appeals"></div>
           </section>
-          <section class="panel result-panel" aria-labelledby="group-review-title">
+          <section class="panel result-panel" aria-labelledby="group-review-title" data-motion="lift">
             <h3 id="group-review-title">Спорные связи</h3>
             <p id="no-reviews" hidden>Спорных связей нет.</p>
             <div class="group-appeals" id="group-reviews"></div>
