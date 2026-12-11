@@ -1,6 +1,7 @@
 import { readRecords } from './appeals.js';
 import { closeInTime, placeOf, timeOf } from './context.js';
 import { describeAppeal, similarity } from './language.js';
+import { symptoms } from './symptoms.js';
 
 const directoryHeader = 'category_id,category_name,department_id,department_name,responsibility';
 
@@ -10,8 +11,9 @@ export function readDepartments(source) {
 
   const directory = new Map();
   for (const { fields } of rows) {
-    const [category, categoryName, departmentId, departmentName, responsibility] = fields;
-    if (fields.length !== 5 || fields.some((field) => !field.trim()) || directory.has(category)) {
+    const [category, categoryName, departmentId, departmentName, responsibility] = fields.map((field) => field.trim());
+    if (fields.length !== 5 || !category || !categoryName || !responsibility
+      || Boolean(departmentId) !== Boolean(departmentName) || directory.has(category)) {
       throw new Error('Invalid department directory row');
     }
     directory.set(category, { categoryName, departmentId, departmentName, responsibility });
@@ -19,9 +21,14 @@ export function readDepartments(source) {
   return directory;
 }
 
+export function departmentQueues(directory) {
+  return new Map([...directory.values()].filter(({ departmentId }) => departmentId)
+    .map(({ departmentId, departmentName }) => [departmentId, departmentName]));
+}
+
 function routeFor(directory, category, symptom) {
   const department = directory.get(category);
-  return department ? {
+  return department?.departmentId ? {
     departmentId: department.departmentId,
     departmentName: department.departmentName,
     responsibility: department.responsibility,
@@ -32,33 +39,32 @@ function routeFor(directory, category, symptom) {
     departmentName: null,
     responsibility: null,
     manual: true,
+    ...(department && { reviewReason: 'Для этой темы получателя выбирает диспетчер.' }),
     nextStep: 'Уточните симптом, время и место. Выберите подразделение по справочнику вручную.',
   };
 }
 
-function assessment(appeal, directory, result) {
-  const classification = result?.error ? { category: 'classification_error' } : result?.classification;
-  const description = describeAppeal(appeal, classification);
-  const { category, symptom } = description;
-  const categoryName = directory.get(category)?.categoryName ?? ({
-    other: 'Другое',
-    classification_error: 'Ошибка обработки Zukko',
-  }[category] ?? 'Тема требует уточнения');
-  const route = routeFor(directory, category, symptom);
-  if (result?.error) route.nextStep = 'Повторите разбор обращения через Zukko.';
+const symptomById = new Map(symptoms.map(({ id, label, check }) => [id, { id, label, check }]));
+
+export function assessAppeal(appeal, directory) {
+  const { explicitTopics, ...description } = describeAppeal(appeal);
+  const model = appeal.zukko;
+  const category = model ? model.category ?? 'unknown' : description.category;
+  const symptom = model ? symptomById.get(model.symptomId) ?? null : description.symptom;
   return {
     id: appeal.id,
     ...description,
-    categoryName,
-    ...(result?.error && { classificationError: result.error }),
+    category, symptom,
+    ...(model && { zukkoStatus: model.status, alternatives: [], excerpt: model.evidence ?? description.excerpt }),
+    explicitDepartments: explicitTopics.map((topic) => directory.get(topic)?.departmentId).filter(Boolean),
+    categoryName: directory.get(category)?.categoryName ?? 'Тема требует уточнения',
     place: placeOf(appeal, category),
     time: timeOf(appeal),
-    route,
+    route: routeFor(directory, category, symptom),
   };
 }
 
 const sharedServices = new Set(['ucomplex:unavailable', 'ucomplex:grades', 'ucomplex:upload', 'ucomplex:app', 'library:fulltext', 'library:catalog', 'student_support:requirements']);
-const categoriesOutsideGroups = new Set(['unknown', 'other', 'classification_error']);
 const noMatch = { score: 0, review: null };
 
 function match(left, right) {
@@ -210,14 +216,14 @@ function createGroup(members, index) {
   };
 }
 
-export function findIncidents(appeals, directory, classifications) {
+export function findIncidents(appeals, directory) {
   const unique = new Map();
   for (const appeal of appeals) {
-    if (!unique.has(appeal.id)) unique.set(appeal.id, assessment(appeal, directory, classifications?.get(appeal.id)));
+    if (!unique.has(appeal.id)) unique.set(appeal.id, assessAppeal(appeal, directory));
   }
   const reportsByDay = new Map();
   for (const report of [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (categoriesOutsideGroups.has(report.category)) continue;
+    if (report.category === 'unknown' || (report.zukkoStatus && report.zukkoStatus !== 'classified')) continue;
     if (!reportsByDay.has(report.time.day)) reportsByDay.set(report.time.day, []);
     reportsByDay.get(report.time.day).push(report);
   }
@@ -236,7 +242,7 @@ export function findIncidents(appeals, directory, classifications) {
     const groupId = groupByAppeal.get(report.id) ?? null;
     const candidates = [];
     let manualRoute = false;
-    if (!groupId && !categoriesOutsideGroups.has(report.category)) {
+    if (!groupId && report.category !== 'unknown') {
       for (const { group, members } of groupsByDay.get(report.time.day) ?? []) {
         const comparisons = members.map((member) => match(unique.get(report.id), member));
         if (comparisons.every(({ score, review }) => score || review)) {
@@ -247,7 +253,11 @@ export function findIncidents(appeals, directory, classifications) {
       }
     }
     if (manualRoute) report.route = routeFor(directory, 'unknown', null);
-    return { ...report, groupId, candidates };
+    const networkReview = report.symptom?.id === 'ucomplex:unavailable'
+      ? reportsByDay.get(report.time.day).filter(({ category }) => category === 'network')
+        .map((network) => match(unique.get(report.id), network).review).find(Boolean)
+      : undefined;
+    return { ...report, groupId, candidates, networkReview };
   });
 
   return { groups, assessments };

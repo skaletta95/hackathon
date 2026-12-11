@@ -53,11 +53,12 @@ export function exportIncidents(groups) {
 export function exportClassifiedAppeals(appeals, assessments) {
   return exportCsv([...columns, 'category_id', 'category', 'symptom_id', 'symptom', 'status', 'group_id', 'evidence'],
     appeals.map((appeal) => {
-      const { category, categoryName, symptom, groupId, candidates, excerpt } = assessments.get(appeal.id);
+      const { category, categoryName, symptom, groupId, candidates, excerpt, zukkoStatus } = assessments.get(appeal.id);
       let status = 'ungrouped';
       if (groupId) status = 'grouped';
-      else if (category === 'classification_error') status = 'error';
-      else if (category === 'unknown' || candidates.length) status = 'review';
+      else if (zukkoStatus === 'unavailable') status = 'error';
+      else if (zukkoStatus === 'pending') status = 'pending';
+      else if (category === 'unknown' || zukkoStatus === 'review' || candidates.length) status = 'review';
       return [...columns.map((column) => appeal[column]), category, categoryName, symptom?.id, symptom?.label, status, groupId, excerpt];
     }));
 }

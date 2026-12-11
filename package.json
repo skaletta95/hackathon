@@ -3,7 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env.local server.mjs",
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "demo": "node --env-file-if-exists=.env server.mjs --demo",
+    "user": "node --env-file-if-exists=.env scripts/create-user.mjs",
+    "transfer": "node --env-file-if-exists=.env scripts/transfer-database.mjs",
     "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }

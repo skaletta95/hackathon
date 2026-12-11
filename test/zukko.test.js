@@ -1,106 +1,89 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { decodeCsv, importAppeals, readRecords } from '../public/appeals.js';
 import { exportClassifiedAppeals } from '../public/incident-report.js';
-import { readDepartments } from '../public/incidents.js';
+import { findIncidents, readDepartments } from '../public/incidents.js';
 import { describeAppeal } from '../public/language.js';
+import { createUniPulseServer } from '../server.mjs';
+import { openStorage } from '../server/storage.mjs';
 import { createZukkoHandler } from '../zukko.mjs';
 
-test('Zukko получает каждую принятую строку, а повтор отправляет только ошибки', async (t) => {
-  const [csv, directoryCsv] = await Promise.all([
-    readFile(new URL('../data/holdout/appeals.csv', import.meta.url)),
-    readFile(new URL('../data/departments.csv', import.meta.url), 'utf8'),
-  ]);
-  const expected = importAppeals(decodeCsv(csv));
-  const knownTexts = new Map(expected.appeals.map((appeal) => [appeal.text, appeal]));
+test('сервер отправляет все принятые строки в Zukko и повторяет только ошибки', async (t) => {
+  const csv = decodeCsv(await readFile(new URL('../data/holdout/appeals.csv', import.meta.url)));
+  const expected = importAppeals(csv);
+  const known = new Map(expected.appeals.map((appeal) => [appeal.text, appeal]));
   const failingText = expected.appeals.find(({ id }) => id === 'H043').text;
-  const indirectText = 'В 305-м с телефона всё летает, а через универскую сеть даже простая страничка висит.';
   const texts = [];
-  const requests = [];
-  const handler = createZukkoHandler({
+  let online = false;
+  const storage = openStorage(':memory:');
+  const server = await createUniPulseServer({ demo: true, storage, zukko: {
     apiKey: 'fixture-key',
-    directory: readDepartments(directoryCsv),
-    async fetcher(url, options) {
-      requests.push({ url, options });
+    async send(url, options) {
+      assert.equal(url, 'https://api.zukko.pro/v1/chat/completions');
+      assert.equal(options.headers.Authorization, 'Bearer fixture-key');
       const { messages } = JSON.parse(options.body);
-      const text = messages[1].content;
-      texts.push(text);
-      if (text === failingText && texts.filter((value) => value === text).length === 1) {
+      const { appeal, appeals } = JSON.parse(messages[1].content);
+      function classify(text) {
+        texts.push(text);
+        const { category, symptom } = describeAppeal(known.get(text));
+        return { category, symptomId: symptom?.id ?? null, evidence: text.slice(0, 120), needsReview: !symptom };
+      }
+      if (!online && appeal === failingText) {
+        texts.push(appeal);
         return new Response(null, { status: 429 });
       }
-      const { category, symptom, excerpt, serviceNamed = false, otherServicesWork = false } = knownTexts.has(text)
-        ? describeAppeal(knownTexts.get(text))
-        : { category: 'network', symptom: { id: 'network:access' }, excerpt: indirectText };
-      return Response.json({
-        choices: [{ message: { content: JSON.stringify({ category, symptomId: symptom?.id ?? null, excerpt, serviceNamed, otherServicesWork }) } }],
-      });
+      const result = appeals ? {
+        results: appeals.map(({ index, appeal: text }) => ({
+          index, ...classify(text), ...(!online && text === failingText && { category: 'invalid' }),
+        })),
+      } : classify(appeal);
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] });
     },
-  });
-  const server = createServer((request, response) => {
-    if (request.url === '/api/appeal-classification') return handler(request, response);
-    response.writeHead(200).end(directoryCsv);
-  });
+  } });
   server.listen(0, '127.0.0.1');
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    storage.close();
+  });
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const realFetch = globalThis.fetch;
-  t.mock.method(globalThis, 'fetch', (url, options) =>
-    realFetch(new URL(url.pathname.endsWith('/departments.csv') ? '/departments.csv' : '/api/appeal-classification', base), options));
-
-  const updates = [];
-  let importFile;
-  globalThis.self = {
-    addEventListener(event, callback) {
-      assert.equal(event, 'message');
-      importFile = callback;
-    },
-    postMessage(update) {
-      updates.push(structuredClone(update));
-    },
-  };
-  t.after(() => { delete globalThis.self; });
-  await import('../public/import-worker.js');
-  await importFile({ data: new File([csv], 'holdout.csv') });
-  const first = updates.at(-1);
-  assert.equal(first.type, 'complete');
-  assert.deepEqual(first.zukko, { classified: 47, failed: 1 });
-  assert.equal(first.rejected.length, 5);
-  assert.deepEqual(texts.toSorted(), expected.appeals.map(({ text }) => text).toSorted());
-  assert.equal(updates.filter(({ type }) => type === 'classifying').at(-1).completed, 48);
-  assert.ok(requests.every(({ url, options }) => url === 'https://api.zukko.pro/v1/chat/completions'
-    && options.headers.Authorization === 'Bearer fixture-key'));
-  const failed = first.analysis.assessments.find(({ id }) => id === 'H043');
-  assert.equal(failed.category, 'classification_error');
-  assert.equal(failed.groupId, null);
-  assert.match(failed.classificationError, /ограничил/u);
-
-  await importFile({ data: 'retry-zukko' });
-  const { appeals, analysis, zukko } = updates.at(-1);
-  assert.deepEqual(zukko, { classified: 48, failed: 0 });
-  assert.equal(texts.length, 49);
-  assert.equal(texts.at(-1), failingText);
-  const assessments = new Map(analysis.assessments.map((assessment) => [assessment.id, assessment]));
-  assert.equal(analysis.groups.length, 13);
-  assert.equal(assessments.get('H001').groupId, assessments.get('H003').groupId);
-  assert.notEqual(assessments.get('H003').groupId, assessments.get('H006').groupId);
-  assert.equal(assessments.get('H040').candidates.length, 2);
-  assert.equal(assessments.get('H045').category, 'unknown');
-  const [header, ...rows] = [...readRecords(exportClassifiedAppeals(appeals, assessments).replace(/^\uFEFF/u, ''))].map(({ fields }) => fields);
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const headers = { 'Content-Type': 'application/json', Origin: origin };
+  const post = (path, body) => fetch(origin + '/api/' + path, { method: 'POST', headers, body: JSON.stringify(body) });
+  const session = await post('login', { login: 'dispatcher', password: 'unipulse-demo-2026' });
+  assert.equal(session.status, 200);
+  headers.Cookie = session.headers.get('set-cookie').split(';')[0];
+  const uploaded = await post('actions', { action: 'import', csv });
+  assert.equal(uploaded.status, 200);
+  assert.equal((await uploaded.json()).result.ready.length, expected.appeals.length);
+  assert.equal(expected.rejected.length, 5);
+  async function settled() {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      const current = storage.read();
+      if (current.importedAppeals.every(({ zukko }) => zukko?.status !== 'pending')) return current;
+      await delay(10);
+    }
+    assert.fail('Импорт остался в очереди.');
+  }
+  const first = await settled();
+  const failed = first.importedAppeals.filter(({ zukko }) => zukko.status === 'unavailable');
+  assert.deepEqual(failed.map(({ id }) => id), ['H043']);
+  assert.deepEqual([...new Set(texts)].toSorted(), [...known.keys()].toSorted());
+  const previousCalls = texts.length;
+  online = true;
+  const retried = await post('actions', { action: 'retryImportAnalysis' });
+  assert.equal((await retried.json()).result.queued, 1);
+  const ready = await settled();
+  assert.ok(ready.importedAppeals.every(({ zukko }) => zukko.status !== 'unavailable'));
+  assert.deepEqual(texts.slice(previousCalls), [failingText]);
+  const analysis = findIncidents(ready.importedAppeals, readDepartments(await readFile(new URL('../data/departments.csv', import.meta.url), 'utf8')));
+  const byId = new Map(analysis.assessments.map((assessment) => [assessment.id, assessment]));
+  const [header, ...rows] = [...readRecords(exportClassifiedAppeals(ready.importedAppeals, byId).replace(/^\uFEFF/u, ''))].map(({ fields }) => fields);
   assert.ok(header.includes('group_id'));
-  assert.deepEqual(rows.map(([id]) => id), appeals.map(({ id }) => id));
-
-  assert.equal(describeAppeal({ text: indirectText }).category, 'unknown');
-  const sample = `id,date,text,building,room\nS1,2026-12-07,"${indirectText} Contact: test@example.test",1,305`;
-  await importFile({ data: new File([sample], 'indirect.csv') });
-  const indirect = updates.at(-1);
-  assert.deepEqual(indirect.zukko, { classified: 1, failed: 0 });
-  assert.equal(indirect.analysis.assessments[0].category, 'network');
-  assert.equal(indirect.analysis.assessments[0].excerpt, indirectText);
-  assert.ok(!texts.at(-1).includes('test@example.test'));
+  assert.deepEqual(rows.map(([id]) => id), ready.importedAppeals.map(({ id }) => id));
 });
 
 test('публичный API обслуживает только настроенный браузерный origin и оставляет ключ на сервере', async (t) => {

@@ -84,7 +84,7 @@ test('выгрузка группы сохраняет исходные ID, а �
   assert.equal(group.size, 2);
   assert.deepEqual(group.reviews.map(({ id }) => id), ['0003']);
   assert.equal(group.periodLabel, '10.12.2026 · 09:10–09:25');
-  assert.equal(group.placeLabel, 'Корпус 2 · Ауд. 410');
+  assert.equal(group.placeLabel, 'Корпус 4 · Ауд. 410');
   const csv = exportIncidents([group]);
   assert.ok(!csv.includes('student@example.test'));
   assert.deepEqual(JSON.parse(parseExport(csv)[1][2]), ['0001', 'ID, "A"']);

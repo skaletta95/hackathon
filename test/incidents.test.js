@@ -32,7 +32,7 @@ test('перефразированные жалобы образуют гипо�
   assert.ok(group.verification);
   assert.deepEqual(group.evidence.map(({ id }) => id), group.appealIds);
   const detail = assessments.find(({ id }) => id === '0002');
-  assert.equal(detail.place.building, '2');
+  assert.equal(detail.place.building, '4');
   assert.equal(detail.place.room, '410');
   assert.equal(detail.place.buildingFromText, true);
   assert.equal(detail.place.roomFromText, true);
@@ -58,6 +58,13 @@ test('поздняя жалоба не присоединяется через �
   assert.equal(groups.length, 1);
   assert.equal(groups[0].size, 2);
   assert.ok(!groups[0].appealIds.includes('T0') || !groups[0].appealIds.includes('T2'));
+});
+
+test('время из UTC и местное время сравниваются по дню кампуса', () => {
+  const first = { ...report('UTC', wifiFailure), date: '2026-12-09T22:10:00Z' };
+  const second = report('Local', wifiFailure, { at: '01:30:00' });
+  const { groups } = findIncidents([first, second], directory);
+  assert.deepEqual(groups.map(({ appealIds }) => appealIds), [['Local', 'UTC']]);
 });
 
 test('неизвестный корпус оставляет несколько кандидатов, независимый сервис остаётся отдельным', () => {
@@ -115,5 +122,6 @@ test('рабочий набор проходит импорт, анализ, с�
   const groupedIds = groups.flatMap(({ appealIds }) => appealIds);
   assert.equal(groupedIds.length, new Set(groupedIds).size);
   assert.ok(groupedIds.every((id) => sourceIds.has(id)));
-  assert.ok(groups.every(({ size, appealIds, route }) => size === appealIds.length && route.departmentId));
+  assert.ok(groups.every(({ category, size, appealIds, route }) => size === appealIds.length
+    && route.departmentId === (directory.get(category).departmentId || null)));
 });

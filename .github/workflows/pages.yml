@@ -22,16 +22,22 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v6
       - uses: actions/configure-pages@v5
-      - name: Prepare static site
+      - name: Check out the existing demo during the transition
+        if: ${{ vars.UNIPULSE_WORKSPACE_ORIGIN == '' }}
+        uses: actions/checkout@v6
+        with:
+          ref: 0472eea6432ab9a0323b1472f64975b777e61c9f
+          path: demo-source
+      - name: Prepare the existing demo
+        if: ${{ vars.UNIPULSE_WORKSPACE_ORIGIN == '' }}
         env:
           UNIPULSE_API_ORIGIN: ${{ vars.UNIPULSE_API_ORIGIN }}
         run: |
           mkdir -p site/data/holdout
-          cp -R public site/public
-          cp data/departments.csv site/data/
-          cp data/holdout/appeals.csv site/data/holdout/
+          cp -R demo-source/public site/public
+          cp demo-source/data/departments.csv site/data/
+          cp demo-source/data/holdout/appeals.csv site/data/holdout/
           node --input-type=module <<'JS'
           import { writeFileSync } from 'node:fs';
 
@@ -51,6 +57,35 @@ jobs:
           <a href="./public/">Открыть UniPulse</a>
           </html>
           HTML
+      - name: Redirect to the verified workspace
+        if: ${{ vars.UNIPULSE_WORKSPACE_ORIGIN != '' }}
+        env:
+          UNIPULSE_WORKSPACE_ORIGIN: ${{ vars.UNIPULSE_WORKSPACE_ORIGIN }}
+        run: |
+          mkdir -p site/public
+          node --input-type=module <<'JS'
+          import { writeFileSync } from 'node:fs';
+
+          const url = new URL(process.env.UNIPULSE_WORKSPACE_ORIGIN);
+          if (url.protocol !== 'https:' || url.href !== `${url.origin}/`) {
+            throw new Error('UNIPULSE_WORKSPACE_ORIGIN must be an HTTPS origin without a path.');
+          }
+          const response = await fetch(new URL('/healthz', url), { signal: AbortSignal.timeout(90_000) });
+          if (!response.ok) throw new Error('The hosted workspace is unavailable.');
+          const health = await response.json();
+          if (health.app !== 'unipulse' || health.mode !== 'workspace' || health.storage !== 'postgres' || !health.zukko) {
+            throw new Error('The hosted workspace is not configured for PostgreSQL and Zukko.');
+          }
+          const redirect = `<!doctype html>
+          <html lang="ru">
+          <meta charset="utf-8">
+          <meta http-equiv="refresh" content="0; url=${url.href}">
+          <title>UniPulse</title>
+          <a href="${url.href}">Открыть UniPulse</a>
+          </html>\n`;
+          writeFileSync('site/index.html', redirect);
+          writeFileSync('site/public/index.html', redirect);
+          JS
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
