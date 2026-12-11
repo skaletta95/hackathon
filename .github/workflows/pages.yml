@@ -25,11 +25,23 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/configure-pages@v5
       - name: Prepare static site
+        env:
+          UNIPULSE_API_ORIGIN: ${{ vars.UNIPULSE_API_ORIGIN }}
         run: |
           mkdir -p site/data/holdout
           cp -R public site/public
           cp data/departments.csv site/data/
           cp data/holdout/appeals.csv site/data/holdout/
+          node --input-type=module <<'JS'
+          import { writeFileSync } from 'node:fs';
+
+          const setting = process.env.UNIPULSE_API_ORIGIN.trim();
+          const url = setting ? new URL(setting) : null;
+          if (url && (url.protocol !== 'https:' || url.href !== `${url.origin}/`)) {
+            throw new Error('UNIPULSE_API_ORIGIN must be an HTTPS origin without a path.');
+          }
+          writeFileSync('site/public/analysis-config.js', `export const apiOrigin = ${JSON.stringify(url?.origin ?? '')};\n`);
+          JS
           cat > site/index.html <<'HTML'
           <!doctype html>
           <html lang="ru">

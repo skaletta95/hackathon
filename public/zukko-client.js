@@ -1,11 +1,22 @@
-const endpoint = new URL('./api/appeal-classification', import.meta.url);
+import { apiOrigin } from './analysis-config.js';
+import { ImportError } from './appeals.js';
+
+const endpoint = apiOrigin
+  ? new URL('/api/appeal-classification', apiOrigin)
+  : new URL('./api/appeal-classification', import.meta.url);
 const parallelRequests = 6;
 
 export async function zukkoEnabled() {
-  const response = await fetch(endpoint);
-  if (response.status === 404) return false;
-  if (!response.ok) throw new Error('Zukko configuration unavailable');
-  return (await response.json()).enabled === true;
+  try {
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(apiOrigin ? 100_000 : 5_000) });
+    if (!apiOrigin && response.status === 404) return false;
+    if (!response.ok) throw new Error('Zukko configuration unavailable');
+    const { enabled } = await response.json();
+    if (enabled === true || !apiOrigin) return enabled === true;
+  } catch {
+    throw new ImportError('Не удалось подключиться к серверу классификации. Повторите анализ.');
+  }
+  throw new ImportError('Сервер классификации запущен, но ключ Zukko ещё не настроен.');
 }
 
 async function classify(text) {
@@ -19,7 +30,7 @@ async function classify(text) {
     const result = await response.json();
     return response.ok ? { classification: result } : { error: result.error || 'Ошибка обработки Zukko.' };
   } catch {
-    return { error: 'Не удалось связаться с локальным сервером UniPulse.' };
+    return { error: 'Не удалось связаться с сервером классификации UniPulse.' };
   }
 }
 

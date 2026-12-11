@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: unipulse-zukko
+    runtime: node
+    plan: free
+    buildCommand: npm install --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 24.14.1
+      - key: UNIPULSE_WEB_ORIGIN
+        value: https://skaletta95.github.io
+      - key: ZUKKO_API_KEY
+        sync: false

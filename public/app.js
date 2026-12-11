@@ -1,8 +1,10 @@
 import { exportAppeals } from './appeals.js';
 import { createIncidentReport, exportClassifiedAppeals, exportIncidents } from './incident-report.js';
 import { allSites, campusLocationName, campusPoint, createCampusView, locateAppeal, needsLocation } from './campus.js';
+import { apiOrigin } from './analysis-config.js';
 
 const byId = (id) => document.getElementById(id);
+byId('external-analysis-note').hidden = !apiOrigin;
 const form = byId('upload-form');
 const fileInput = byId('file');
 const dropZone = byId('drop-zone');
@@ -414,6 +416,7 @@ function renderResults(result, isDemo) {
 const progress = {
   validating: 'Проверяем строки и скрываем персональные данные…',
   analyzing: 'Анализируем принятые записи…',
+  connecting: 'Подключаемся к серверу классификации…',
 };
 
 function analyzeFile(isDemo = false) {

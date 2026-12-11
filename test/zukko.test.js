@@ -102,3 +102,52 @@ test('Zukko получает каждую принятую строку, а по
   assert.equal(indirect.analysis.assessments[0].excerpt, indirectText);
   assert.ok(!texts.at(-1).includes('test@example.test'));
 });
+
+test('публичный API обслуживает только настроенный браузерный origin и оставляет ключ на сервере', async (t) => {
+  const publicOrigin = 'https://skaletta95.github.io';
+  const apiKey = 'fixture-server-secret';
+  let upstreamCalls = 0;
+  const handler = createZukkoHandler({
+    apiKey,
+    publicOrigin,
+    directory: new Map([['network', { categoryName: 'Интернет и Wi-Fi' }]]),
+    async fetcher(_url, { headers }) {
+      upstreamCalls += 1;
+      assert.equal(headers.Authorization, `Bearer ${apiKey}`);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        category: 'network', symptomId: 'network:access', excerpt: 'Пропал Wi-Fi.', serviceNamed: false, otherServicesWork: false,
+      }) } }] });
+    },
+  });
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+  const endpoint = `http://127.0.0.1:${server.address().port}/api/appeal-classification`;
+  const preflight = await fetch(endpoint, { method: 'OPTIONS', headers: {
+    Origin: publicOrigin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type',
+  } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), publicOrigin);
+  assert.equal(preflight.headers.get('access-control-allow-headers'), 'Content-Type');
+
+  const status = await fetch(endpoint, { headers: { Origin: publicOrigin } });
+  assert.deepEqual(await status.json(), { enabled: true });
+  const body = JSON.stringify({ text: 'Пропал Wi-Fi.' });
+  const headers = { 'Content-Type': 'application/json' };
+  for (const origin of [undefined, 'https://example.test']) {
+    const response = await fetch(endpoint, { method: 'POST', headers: origin ? { ...headers, Origin: origin } : headers, body });
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get('access-control-allow-origin'), null);
+    await response.body.cancel();
+  }
+  assert.equal(upstreamCalls, 0);
+
+  const classified = await fetch(endpoint, { method: 'POST', headers: { ...headers, Origin: publicOrigin }, body });
+  assert.equal(classified.status, 200);
+  assert.equal(classified.headers.get('access-control-allow-origin'), publicOrigin);
+  const classification = await classified.text();
+  assert.equal(JSON.parse(classification).category, 'network');
+  assert.ok(!classification.includes(apiKey));
+  assert.equal(upstreamCalls, 1);
+});

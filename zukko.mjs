@@ -32,7 +32,7 @@ async function readText(request) {
   return typeof text === 'string' ? redactPersonalData(text).trim() : null;
 }
 
-export function createZukkoHandler({ apiKey, directory, fetcher = fetch }) {
+export function createZukkoHandler({ apiKey, directory, publicOrigin, fetcher = fetch }) {
   const categories = [...directory.keys(), 'other', 'unknown'];
   const categorySet = new Set(categories);
   const rules = [
@@ -74,6 +74,27 @@ export function createZukkoHandler({ apiKey, directory, fetcher = fetch }) {
   };
 
   return async (request, response) => {
+    const { host, origin } = request.headers;
+    if (publicOrigin) {
+      response.setHeader('Vary', 'Origin');
+      if (origin !== publicOrigin) {
+        sendJson(response, 403, { error: 'Откройте публичную страницу UniPulse.' });
+        return;
+      }
+      response.setHeader('Access-Control-Allow-Origin', publicOrigin);
+      if (request.method === 'OPTIONS') {
+        response.writeHead(204, {
+          'Access-Control-Allow-Methods': 'GET, POST',
+          'Access-Control-Allow-Headers': 'Content-Type',
+          'Access-Control-Max-Age': '600',
+        }).end();
+        return;
+      }
+    } else if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/u.test(host ?? '') || (origin && origin !== `http://${host}`)) {
+      sendJson(response, 403, { error: 'Откройте UniPulse на локальном сервере.' });
+      return;
+    }
+
     if (request.method === 'GET') {
       sendJson(response, 200, { enabled: Boolean(apiKey) });
       return;
@@ -85,11 +106,6 @@ export function createZukkoHandler({ apiKey, directory, fetcher = fetch }) {
     }
     if (!apiKey) {
       sendJson(response, 503, { error: 'Задайте ZUKKO_API_KEY и перезапустите сервер.' });
-      return;
-    }
-    const { host, origin } = request.headers;
-    if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/u.test(host ?? '') || (origin && origin !== `http://${host}`)) {
-      sendJson(response, 403, { error: 'Откройте UniPulse на локальном сервере.' });
       return;
     }
     if (request.headers['content-type']?.split(';', 1)[0].trim() !== 'application/json') {

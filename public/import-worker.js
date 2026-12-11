@@ -1,6 +1,7 @@
 import { analyzeAppeals, decodeCsv, importAppeals, ImportError } from './appeals.js';
 import { findIncidents, readDepartments } from './incidents.js';
 import { classifyAppeals, zukkoEnabled } from './zukko-client.js';
+import { apiOrigin } from './analysis-config.js';
 
 let cloudImport;
 
@@ -39,6 +40,7 @@ self.addEventListener('message', async ({ data }) => {
     const imported = importAppeals(source);
     self.postMessage({ type: 'analyzing' });
     const directory = imported.appeals.length ? await loadDepartments() : new Map();
+    if (apiOrigin && imported.appeals.length) self.postMessage({ type: 'connecting' });
     const classifications = imported.appeals.length && await zukkoEnabled() ? new Map() : null;
     if (classifications) cloudImport = { imported, directory, classifications };
     await analyze(imported, directory, classifications);
