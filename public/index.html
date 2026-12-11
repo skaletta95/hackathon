@@ -12,6 +12,7 @@
     <script type="module" src="./motion.js"></script>
   </head>
   <body>
+    <div class="intro-backdrop" aria-hidden="true"><div class="intro-map-texture"></div></div>
     <header class="topbar">
       <div class="page-width topbar-inner">
         <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span> UniPulse</div>
@@ -24,7 +25,7 @@
 
     <main class="page-width">
       <header class="intro" data-motion="intro">
-        <h1>Обращения по корпусам</h1>
+        <h1><span>Обращения</span> <span class="intro-accent">по корпусам</span></h1>
         <p>Чеченский государственный университет им. А. А. Кадырова</p>
       </header>
       <p id="status" role="status" aria-live="polite"></p>
@@ -69,7 +70,6 @@
               <img src="./grozny-map.svg" width="1228" height="1360" alt="">
               <span class="river-label" aria-hidden="true">Сунжа</span>
             </div>
-            <div class="map-light" aria-hidden="true"></div>
             <div class="map-north" aria-label="Север вверху">↑ С</div>
             <div class="map-scale" aria-hidden="true">1 км</div>
             <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>

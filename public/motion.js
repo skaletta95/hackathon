@@ -12,16 +12,11 @@ function buildScene(timeline, element, cinematic) {
 
   switch (element.dataset.motion) {
     case 'intro':
-      timeline.fromTo(element.querySelector('h1'), { y: 21, clipPath: 'inset(0 0 100% 0)' }, {
-        y: 0, clipPath: 'inset(0 0 0% 0)', duration: .72, clearProps: 'transform,clipPath',
-      });
-      reveal(timeline, element.querySelector('p'), .24, { distance: 13, duration: .47 });
+      reveal(timeline, element.querySelectorAll('h1 span'), 0, { distance: 21, duration: .68, stagger: .11 });
+      reveal(timeline, element.querySelector('p'), .22, { distance: 13, duration: .47 });
       break;
     case 'map':
       reveal(timeline, element, .12, { distance: 28, duration: .72 });
-      timeline.fromTo(element.querySelector('.map-world img'), { scale: 1.05 }, {
-        scale: 1, duration: .74, clearProps: 'transform',
-      }, .12);
       reveal(timeline, element.querySelectorAll('.map-marker .marker-count'), .31, { distance: 10, duration: .41, stagger: .06 });
       reveal(timeline, element.querySelectorAll('.map-marker .marker-label'), .46, { distance: 7, duration: .37, stagger: .05 });
       break;
@@ -60,11 +55,12 @@ function startMotion() {
     let frame = 0;
 
     if (cinematic) {
-      main.classList.add('has-map-sweep');
-      gsap.fromTo('.map-light', { xPercent: 0 }, {
-        xPercent: 322,
+      gsap.to('.intro-map-texture', {
+        y: 64,
+        scale: 1.08,
+        opacity: .12,
         ease: 'none',
-        scrollTrigger: { trigger: '.campus-layout', start: 'clamp(top 80%)', end: 'center 34%', scrub: .42 },
+        scrollTrigger: { trigger: '.campus-layout', start: 'clamp(top 45%)', end: 'bottom top', scrub: .45 },
       });
     }
 
@@ -125,7 +121,6 @@ function startMotion() {
       layout.disconnect();
       visibility.disconnect();
       main.removeEventListener('focusin', keepFocusVisible);
-      main.classList.remove('has-map-sweep');
     };
   });
 }
