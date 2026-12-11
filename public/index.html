@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Загрузка и подготовка обращений университета в UniPulse">
-    <title>Импорт обращений — UniPulse</title>
+    <meta name="description" content="Карта обращений Чеченского государственного университета в UniPulse">
+    <title>Обращения по корпусам — UniPulse</title>
     <link rel="stylesheet" href="./styles.css">
     <script type="module" src="./app.js"></script>
   </head>
@@ -12,17 +12,21 @@
     <header class="topbar">
       <div class="page-width topbar-inner">
         <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span> UniPulse</div>
-        <span class="workspace">Обращения университета</span>
+        <div class="workspace-actions">
+          <button class="button secondary" id="demo" type="button">Запустить демо</button>
+          <button class="button primary" id="toggle-upload" type="button" aria-controls="import-layout" aria-expanded="false">Загрузить CSV</button>
+        </div>
       </div>
     </header>
 
     <main class="page-width">
-      <div class="intro">
-        <h1>Импорт обращений</h1>
-        <p>Запустите демо на примере или загрузите свой CSV с обращениями.</p>
-      </div>
+      <header class="intro">
+        <h1>Обращения по корпусам</h1>
+        <p>Чеченский государственный университет им. А. А. Кадырова</p>
+      </header>
+      <p id="status" role="status" aria-live="polite"></p>
 
-      <div class="import-layout">
+      <div class="import-layout" id="import-layout" hidden>
         <section class="panel upload" aria-labelledby="upload-title">
           <h2 id="upload-title">Файл обращений</h2>
           <form id="upload-form">
@@ -33,9 +37,7 @@
               <label class="button secondary" for="file" id="choose-file">Выбрать CSV</label>
             </div>
             <div class="form-actions">
-              <button class="button primary" id="demo" type="button">Запустить демо</button>
-              <button class="button secondary" id="run" type="submit" disabled>Запустить анализ</button>
-              <p id="status" role="status" aria-live="polite"></p>
+              <button class="button primary" id="run" type="submit" disabled>Запустить анализ</button>
             </div>
           </form>
         </section>
@@ -53,13 +55,41 @@
         </aside>
       </div>
 
+      <section class="campus-layout" aria-labelledby="map-title">
+        <div class="panel map-card">
+          <div class="map-heading">
+            <h2 id="map-title" tabindex="-1">Карта Грозного</h2>
+            <p class="map-source" id="map-source">Данные не загружены</p>
+          </div>
+          <div class="campus-map" aria-label="Расположение площадок ЧГУ в Грозном" role="group">
+            <div class="map-world" id="map-world">
+              <img src="./grozny-map.svg" width="1228" height="1360" alt="">
+              <span class="river-label" aria-hidden="true">Сунжа</span>
+            </div>
+            <div class="map-north" aria-label="Север вверху">↑ С</div>
+            <div class="map-scale" aria-hidden="true">1 км</div>
+            <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+          </div>
+        </div>
+
+        <aside class="panel campus-panel" aria-labelledby="campus-title">
+          <div class="campus-panel-heading">
+            <h2 id="campus-title">Площадки</h2>
+            <p id="campus-total" aria-live="polite">Загрузите CSV или откройте демо.</p>
+          </div>
+          <div class="campus-list" id="campus-list" role="group" aria-label="Фильтр по площадке"></div>
+          <p class="campus-note" id="campus-note"></p>
+          <a class="campus-results" id="campus-results" href="#results-title" hidden>К результатам анализа <span aria-hidden="true">↓</span></a>
+        </aside>
+      </section>
+
       <div id="results" hidden>
         <section id="overview" aria-labelledby="results-title">
           <div class="section-heading">
             <h2 id="results-title" tabindex="-1">Обзор инцидентов</h2>
             <div class="overview-actions">
               <button type="button" class="button primary" id="demo-example" hidden>Открыть пример инцидента</button>
-              <button type="button" class="button secondary" id="download-incidents">Скачать группы в CSV</button>
+              <button type="button" class="button secondary" id="download-incidents">Скачать все группы в CSV</button>
             </div>
           </div>
           <dl class="metrics">
@@ -74,6 +104,7 @@
 
           <section class="panel result-panel" aria-labelledby="incidents-title">
             <h3 id="incidents-title">Возможные инциденты</h3>
+            <p id="incidents-scope" aria-live="polite" hidden></p>
             <p id="no-incidents" hidden>По загруженным обращениям не выявлено групп.</p>
             <div id="incident-list" class="incident-list" role="region" aria-labelledby="incidents-title" tabindex="0">
               <table class="incident-table">
@@ -97,7 +128,7 @@
           <section class="panel result-panel" aria-labelledby="appeals-title">
             <div class="section-heading">
               <h3 id="appeals-title">Принятые обращения</h3>
-              <button type="button" class="button secondary" id="download">Скачать CSV обращений</button>
+              <button type="button" class="button secondary" id="download">Скачать все обращения в CSV</button>
             </div>
             <p id="appeals-description"></p>
             <div id="appeals"></div>

@@ -1,4 +1,5 @@
 import { redactPersonalData, redacted } from './redact.js';
+import { campusSiteForAddress } from './campus.js';
 
 export const columns = ['id', 'date', 'text', 'building', 'room'];
 
@@ -122,6 +123,7 @@ export function importAppeals(source) {
     }
 
     const [id, date, text, building, room] = fields;
+    const campusSite = campusSiteForAddress(building);
     acceptedIds.add(id);
     appeals.push({
       id,
@@ -129,6 +131,7 @@ export function importAppeals(source) {
       text: redactPersonalData(text.trim()),
       building: prepareLocation(building),
       room: prepareLocation(room),
+      ...(campusSite && { campusSite }),
     });
   }
 

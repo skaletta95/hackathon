@@ -1,5 +1,6 @@
 import { exportAppeals } from './appeals.js';
 import { createIncidentReport, exportIncidents } from './incident-report.js';
+import { allSites, campusSites, createCampusView, locateAppeal, outsideMap } from './campus.js';
 
 const byId = (id) => document.getElementById(id);
 const form = byId('upload-form');
@@ -8,11 +9,14 @@ const dropZone = byId('drop-zone');
 const chooseFile = byId('choose-file');
 const run = byId('run');
 const demo = byId('demo');
+const uploadButton = byId('toggle-upload');
+const uploadPanel = byId('import-layout');
 const demoExample = byId('demo-example');
 const status = byId('status');
 const results = byId('results');
 const overview = byId('overview');
 const groupDetail = byId('group-detail');
+const campusResults = byId('campus-results');
 const incidentRows = byId('incident-rows');
 const appealsList = byId('appeals');
 const rejectionRows = byId('rejected-rows');
@@ -25,11 +29,29 @@ const pageSize = 25;
 let file;
 let busy = false;
 let appeals = [];
+let visibleAppeals = [];
 let appealsById = new Map();
+let appealSites = new Map();
 let assessments = new Map();
 let groups = new Map();
 let selectedGroup = null;
 let groupButton = null;
+let selectedSite = allSites;
+let campusCounts = null;
+
+const renderCampusView = createCampusView(byId('map-world'), byId('campus-list'), selectSite);
+renderCampusView(campusCounts, selectedSite);
+
+function showUpload(open) {
+  uploadPanel.hidden = !open;
+  uploadButton.setAttribute('aria-expanded', String(open));
+  uploadButton.textContent = open ? 'Скрыть импорт' : 'Загрузить CSV';
+}
+
+uploadButton.addEventListener('click', () => {
+  showUpload(uploadPanel.hidden);
+  if (!uploadPanel.hidden) fileInput.focus();
+});
 
 function showStatus(message, isError = false) {
   status.classList.toggle('is-error', isError);
@@ -40,6 +62,7 @@ function setBusy(next) {
   busy = next;
   run.disabled = busy || !file;
   demo.disabled = busy;
+  uploadButton.disabled = busy;
   fileInput.disabled = busy;
   if (busy) chooseFile.setAttribute('aria-disabled', 'true');
   else chooseFile.removeAttribute('aria-disabled');
@@ -52,7 +75,9 @@ function clearResults() {
   selectedGroup = null;
   groupButton = null;
   appeals = [];
+  visibleAppeals = [];
   appealsById.clear();
+  appealSites.clear();
   assessments.clear();
   groups.clear();
   incidentRows.replaceChildren();
@@ -60,6 +85,13 @@ function clearResults() {
   byId('group-reviews').replaceChildren();
   appealsList.replaceChildren();
   rejectionRows.replaceChildren();
+  selectedSite = allSites;
+  campusCounts = null;
+  renderCampusView(campusCounts, selectedSite);
+  byId('map-source').textContent = 'Данные не загружены';
+  byId('campus-total').textContent = 'Загрузите CSV или откройте демо.';
+  byId('campus-note').textContent = '';
+  campusResults.hidden = true;
 }
 
 function selectFile(nextFile) {
@@ -165,12 +197,12 @@ function renderAppealsPage() {
   const start = appealsList.children.length;
   const page = document.createDocumentFragment();
 
-  for (const appeal of appeals.slice(start, start + pageSize)) {
+  for (const appeal of visibleAppeals.slice(start, start + pageSize)) {
     page.append(createAppealCard(appeal, assessments.get(appeal.id)));
   }
 
   appealsList.append(page);
-  more.hidden = appealsList.children.length >= appeals.length;
+  more.hidden = appealsList.children.length >= visibleAppeals.length;
   return appealsList.children[start];
 }
 
@@ -217,20 +249,26 @@ function showGroup(group, opener) {
 
   overview.hidden = true;
   groupDetail.hidden = false;
+  campusResults.href = '#group-hypothesis';
   byId('group-hypothesis').focus();
 }
 
-byId('back-to-overview').addEventListener('click', () => {
+function showOverview() {
   groupDetail.hidden = true;
   overview.hidden = false;
   selectedGroup = null;
-  groupButton?.focus();
+  campusResults.href = '#results-title';
+  const opener = groupButton;
   groupButton = null;
-});
+  return opener;
+}
+
+byId('back-to-overview').addEventListener('click', () => showOverview()?.focus());
 
 function renderIncidentRows() {
   const rows = document.createDocumentFragment();
   for (const group of groups.values()) {
+    if (selectedSite !== allSites && !group.appealIds.some((id) => appealSites.get(id) === selectedSite)) continue;
     const row = rows.appendChild(document.createElement('tr'));
     const title = row.insertCell();
     const button = document.createElement('button');
@@ -247,10 +285,36 @@ function renderIncidentRows() {
     row.insertCell().textContent = number.format(group.size);
     row.insertCell().textContent = group.departmentLabel;
   }
+  const hasRows = rows.childElementCount > 0;
   incidentRows.replaceChildren(rows);
-  byId('incident-list').hidden = !groups.size;
-  byId('no-incidents').hidden = Boolean(groups.size);
+  byId('incident-list').hidden = !hasRows;
+  byId('no-incidents').hidden = hasRows;
+  byId('no-incidents').textContent = selectedSite === allSites
+    ? 'По загруженным обращениям не выявлено групп.'
+    : 'В этой выборке групп инцидентов нет.';
   downloadIncidents.disabled = !groups.size;
+}
+
+function renderResultScope() {
+  const filtered = selectedSite !== allSites;
+  const label = campusSites.find(({ id }) => id === selectedSite)?.name ?? 'Вне карты';
+  byId('incidents-scope').hidden = !filtered;
+  byId('incidents-scope').textContent = label;
+  visibleAppeals = filtered ? appeals.filter(({ id }) => appealSites.get(id) === selectedSite) : appeals;
+  byId('appeals-description').textContent = visibleAppeals.length
+    ? 'Откройте обращение по исходному ID, чтобы сверить выводы анализа с текстом.'
+    : 'В этой выборке нет принятых обращений.';
+  appealsList.replaceChildren();
+  renderIncidentRows();
+  renderAppealsPage();
+}
+
+function selectSite(site) {
+  selectedSite = selectedSite === site ? allSites : site;
+  renderCampusView(campusCounts, selectedSite);
+  if (results.hidden) return;
+  if (!groupDetail.hidden) showOverview();
+  renderResultScope();
 }
 
 function renderResults(result, isDemo) {
@@ -259,6 +323,19 @@ function renderResults(result, isDemo) {
   assessments = new Map(result.analysis.assessments.map((assessment) => [assessment.id, assessment]));
   const report = createIncidentReport(result.analysis);
   groups = new Map(report.groups.map((group) => [group.id, group]));
+  campusCounts = new Map([[allSites, appeals.length]]);
+  for (const { id, campusSite } of appeals) {
+    const site = locateAppeal(campusSite, assessments.get(id)?.place.building, isDemo);
+    appealSites.set(id, site);
+    campusCounts.set(site, (campusCounts.get(site) ?? 0) + 1);
+  }
+  const mappedCount = appeals.length - (campusCounts.get(outsideMap) ?? 0);
+  byId('map-source').textContent = isDemo ? 'Демонстрационные данные' : 'Загруженный CSV';
+  byId('campus-total').textContent = `На карте ${number.format(mappedCount)} из ${number.format(appeals.length)} обращений`;
+  byId('campus-note').textContent = isDemo
+    ? 'В демо номера корпусов условно связаны с площадками ЧГУ.'
+    : 'Для размещения на карте укажите адрес площадки в столбце building.';
+  renderCampusView(campusCounts, selectedSite);
   const example = isDemo && report.groups.find(({ appealIds }) => appealIds.includes('H001'));
   demoExample.hidden = !example;
   demoExample.onclick = example ? () => showGroup(example, demoExample) : null;
@@ -276,14 +353,13 @@ function renderResults(result, isDemo) {
   }
   rejectionRows.replaceChildren(rows);
   byId('rejections').hidden = !result.rejected.length;
-  byId('appeals-description').textContent = appeals.length
-    ? 'Откройте обращение по исходному ID, чтобы сверить выводы анализа с текстом.'
-    : 'В файле нет записей, которые можно принять. Проверьте содержимое CSV.';
   download.disabled = !appeals.length;
-  renderIncidentRows();
-  renderAppealsPage();
+  renderResultScope();
   results.hidden = false;
-  byId('results-title').focus();
+  campusResults.href = '#results-title';
+  campusResults.hidden = false;
+  showUpload(false);
+  byId('map-title').focus();
 }
 
 const progress = {

@@ -5,10 +5,11 @@ const departments = ['./data/departments.csv', 'text/csv'];
 const assets = new Map([
   ['/', ['./public/index.html', 'text/html']],
   ['/styles.css', ['./public/styles.css', 'text/css']],
+  ['/grozny-map.svg', ['./public/grozny-map.svg', 'image/svg+xml']],
   ['/departments.csv', departments],
   ['/data/departments.csv', departments],
   ['/data/holdout/appeals.csv', ['./data/holdout/appeals.csv', 'text/csv']],
-  ...['app.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js'].map((file) => [
+  ...['app.js', 'campus.js', 'import-worker.js', 'appeals.js', 'redact.js', 'incidents.js', 'language.js', 'context.js', 'symptoms.js', 'incident-report.js'].map((file) => [
     `/${file}`, [`./public/${file}`, 'text/javascript'],
   ]),
 ]);
